@@ -71,6 +71,70 @@ export function calculateAccruedEarnings(params: {
   return Math.floor((earnings * elapsedDays) / totalDays);
 }
 
+// ============================================================================
+// BigInt kobo versions — used by the backend. The naira versions above are
+// kept for the frontend (calculator, cards) and tests.
+// ============================================================================
+
+/**
+ * Return accrued so far, in kobo, as BigInt.
+ * Same rule as calculateAccruedEarnings, but integer arithmetic end-to-end.
+ * Clamped to [0, earningsKobo]. On the maturity day, equals earningsKobo exactly.
+ */
+export function calculateAccruedEarningsKobo(params: {
+  earningsKobo: bigint;
+  investedAt: Date;
+  maturityDate: Date;
+  now?: Date;
+}): bigint {
+  const { earningsKobo, investedAt, maturityDate, now = new Date() } = params;
+  const totalMs = maturityDate.getTime() - investedAt.getTime();
+  if (totalMs <= 0) return earningsKobo;
+  const totalDays = BigInt(Math.max(1, Math.round(totalMs / DAY_MS)));
+  const elapsedRaw = Math.floor((now.getTime() - investedAt.getTime()) / DAY_MS);
+  const elapsedDays = BigInt(Math.min(Number(totalDays), Math.max(0, elapsedRaw)));
+  if (elapsedDays >= totalDays) return earningsKobo;
+  return (earningsKobo * elapsedDays) / totalDays;
+}
+
+/**
+ * The full daily accrual schedule for a term: one entry per day, summing exactly
+ * to earningsKobo. The last day carries the remainder so the sum is exact.
+ * Used by tests and by the daily snapshot job (B3.2).
+ */
+export function buildAccrualScheduleKobo(params: {
+  earningsKobo: bigint;
+  investedAt: Date;
+  maturityDate: Date;
+}): bigint[] {
+  const { earningsKobo, investedAt, maturityDate } = params;
+  const totalMs = maturityDate.getTime() - investedAt.getTime();
+  const totalDays = Math.max(1, Math.round(totalMs / DAY_MS));
+  const days = BigInt(totalDays);
+  const perDay = earningsKobo / days;
+  const remainder = earningsKobo - perDay * days;
+
+  const schedule: bigint[] = [];
+  for (let i = 0; i < totalDays; i++) {
+    // Last day gets perDay + remainder (the remainder is small, always >= 0).
+    schedule.push(i === totalDays - 1 ? perDay + remainder : perDay);
+  }
+  return schedule;
+}
+
+/** Number of full days elapsed since investedAt, clamped to termDays. */
+export function elapsedDaysFor(params: {
+  investedAt: Date;
+  maturityDate: Date;
+  now?: Date;
+}): { elapsed: number; total: number } {
+  const { investedAt, maturityDate, now = new Date() } = params;
+  const totalMs = maturityDate.getTime() - investedAt.getTime();
+  const total = Math.max(1, Math.round(totalMs / DAY_MS));
+  const raw = Math.floor((now.getTime() - investedAt.getTime()) / DAY_MS);
+  return { elapsed: Math.max(0, Math.min(total, raw)), total };
+}
+
 /**
  * Derives the current status of an investment based on dates.
  * "pending" / "withdrawn" / "reinvested" / "cancelled" are set explicitly

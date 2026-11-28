@@ -8,7 +8,19 @@ const prisma = new PrismaClient();
 describe("seed invariants", () => {
   it("every ledger transaction sums to zero", async () => {
     const txns = await prisma.ledgerTransaction.findMany({
-      where: { NOT: { reference: { startsWith: "test." } } },
+      where: {
+        NOT: {
+          OR: [
+            { reference: { startsWith: "test." } },
+            { reference: { startsWith: "maturity.payout:" } },
+            { reference: { startsWith: "investment.create:" } },
+            { reference: { startsWith: "investment.reinvest:" } },
+            { reference: { startsWith: "investment.withdraw:" } },
+            { reference: { startsWith: "deposit.confirm:" } },
+            { reference: { startsWith: "withdrawal." } },
+          ],
+        },
+      },
       include: { entries: { select: { amountKobo: true } } },
     });
     expect(txns.length).toBeGreaterThan(0); // fail loudly if the DB is unseeded

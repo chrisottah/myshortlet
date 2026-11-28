@@ -475,12 +475,114 @@ export const investmentService = {
     return invToFrontend(updated);
   },
 
-  /**
+    /**
    * Reinvest a matured investment into a new opportunity/term.
-   * Not enabled at B3.1 (needs the maturity flow from B3.2 first), kept as a stub.
+   * Atomic, idempotent on the source investment (a matured investment can
+   * only be reinvested once — enforced by the unique constraint on
+   * Investment.reinvestedFromId).
    */
-  async reinvest(_investmentId: string, _newOpportunityId: string, _newTermMonths: number): Promise<FeInvestment> {
-    throw new Error("Reinvest is coming in a later release.");
+  async reinvest(
+    sourceInvestmentId: string,
+    newOpportunityId: string,
+    newTermMonths: number
+  ): Promise<FeInvestment> {
+    const source = await prisma.investment.findUniqueOrThrow({
+      where: { id: sourceInvestmentId },
+    });
+    if (source.status !== "matured") {
+      throw new Error("Only matured investments can be reinvested.");
+    }
+    if (source.reinvestedFromId) {
+      throw new Error("This investment has already been reinvested.");
+    }
+
+    const totalRate = getTotalReturnRate(newTermMonths);
+
+    const newId = await withIdempotency(
+      { scope: "investment.reinvest", key: sourceInvestmentId },
+      async (tx) => {
+        // Lock source + target rows.
+        await tx.$queryRaw`SELECT id FROM "Investment" WHERE id = ${sourceInvestmentId} FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM "Opportunity" WHERE id = ${newOpportunityId} FOR UPDATE`;
+
+        const src = await tx.investment.findUniqueOrThrow({ where: { id: sourceInvestmentId } });
+        const target = await tx.opportunity.findUniqueOrThrow({ where: { id: newOpportunityId } });
+        const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId: src.investorId } });
+
+        if (src.reinvestedFromId) throw new Error("Already reinvested.");
+        if (target.status !== "open" && target.status !== "almost_funded") {
+          throw new Error("Target opportunity is not open.");
+        }
+        if (wallet.availableBalance < src.maturityValueKobo) {
+          // Should be impossible: the maturity job already credited available.
+          throw new Error("Insufficient balance for reinvest.");
+        }
+        if (target.amountRaisedKobo + src.maturityValueKobo > target.targetAmountKobo) {
+          throw new Error("Reinvest would exceed the target.");
+        }
+
+        const earningsKobo = BigInt(Math.round(Number(src.maturityValueKobo) * totalRate));
+        const maturityValueKobo = src.maturityValueKobo + earningsKobo;
+        const investedAt = new Date();
+        const maturityDate = calculateMaturityDate(investedAt, newTermMonths);
+        const termDays = deriveTermDays(investedAt, maturityDate);
+
+        const created = await tx.investment.create({
+          data: {
+            investorId: src.investorId,
+            opportunityId: newOpportunityId,
+            principalKobo: src.maturityValueKobo,
+            termMonths: newTermMonths,
+            totalReturnRate: totalRate.toString(),
+            termDays,
+            investedAt,
+            maturityDate,
+            earningsKobo,
+            maturityValueKobo,
+            status: "active",
+            reinvestedFromId: src.id,
+          },
+        });
+
+        // Move available → invested.
+        await postLedgerTransaction(tx, {
+          reference: `investment.reinvest:${created.id}`,
+          kind: "investment.credit",
+          description: "Reinvestment at maturity",
+          meta: { investmentId: created.id },
+          entries: [
+            {
+              code: ACCOUNT.WALLET_AVAILABLE,
+              userId: src.investorId,
+              amountKobo: -src.maturityValueKobo,
+            },
+            {
+              code: ACCOUNT.WALLET_INVESTED,
+              userId: src.investorId,
+              amountKobo: src.maturityValueKobo,
+            },
+          ],
+        });
+
+        await tx.investment.update({
+          where: { id: src.id },
+          data: { status: "reinvested" },
+        });
+        await tx.opportunity.update({
+          where: { id: newOpportunityId },
+          data: { amountRaisedKobo: { increment: src.maturityValueKobo } },
+        });
+        await advanceOpportunityStatus(tx, newOpportunityId);
+
+        return created.id;
+      }
+    );
+
+    const row = await prisma.investment.findUniqueOrThrow({
+      where: { id: newId },
+      include: { opportunity: true },
+    });
+    return invToFrontend(row);
   },
 
   /** @deprecated No-op. Seed lives in prisma/seed.ts. */

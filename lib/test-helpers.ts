@@ -29,37 +29,30 @@ export async function ensureTestUser(
 }
 
 export async function cleanupTestUser(userId: string) {
-  // Order matters: entries → transactions → accounts → wallet → deposits →
-  // withdrawals → user. Also nuke any "real-named" ledger transactions that
-  // tests create (deposit.confirm:, withdrawal., investment.) so a prior run
-  // never collides on the (reference) unique constraint.
-  await prisma.ledgerEntry.deleteMany({
-    where: {
-      OR: [
-        { account: { userId } },
-        { transaction: { reference: { startsWith: "test." } } },
-        { transaction: { reference: { startsWith: "deposit.confirm:" } } },
-        { transaction: { reference: { startsWith: "withdrawal." } } },
-        { transaction: { reference: { startsWith: "investment." } } },
-      ],
-    },
-  });
-  await prisma.ledgerTransaction.deleteMany({
-    where: {
-      OR: [
-        { entries: { some: { account: { userId } } } },
-        { reference: { startsWith: "test." } },
-        { reference: { startsWith: "deposit.confirm:" } },
-        { reference: { startsWith: "withdrawal." } },
-        { reference: { startsWith: "investment." } },
-      ],
-    },
-  });
+  // 1. Find every transaction that touches this user.
+  const txnIds = (
+    await prisma.ledgerEntry.findMany({
+      where: { OR: [{ account: { userId } }, { transaction: { reference: { startsWith: "test." } } }] },
+      select: { transactionId: true },
+      distinct: ["transactionId"],
+    })
+  ).map((r) => r.transactionId);
+
+  // 2. Delete all entries in those transactions, regardless of account owner
+  //    (so platform-side counterparties are cleaned up too).
+  if (txnIds.length > 0) {
+    await prisma.ledgerEntry.deleteMany({ where: { transactionId: { in: txnIds } } });
+    await prisma.ledgerTransaction.deleteMany({ where: { id: { in: txnIds } } });
+  }
+
+  // 3. Delete this user's accounts, then wallet, then the user.
   await prisma.ledgerAccount.deleteMany({ where: { userId } });
   await prisma.wallet.deleteMany({ where: { userId } });
   await prisma.deposit.deleteMany({ where: { userId } });
   await prisma.withdrawal.deleteMany({ where: { userId } });
+  await prisma.investment.deleteMany({ where: { investorId: userId } });
   await prisma.idempotencyKey.deleteMany({ where: { userId } });
+  await prisma.auditLog.deleteMany({ where: { actorId: userId } });
   await prisma.user.deleteMany({ where: { id: userId } });
 }
 

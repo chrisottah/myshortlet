@@ -2,21 +2,17 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { prisma } from "@/lib/db";
 import { withIdempotency, IdempotencyInFlight } from "./idempotency";
 
-const SCOPE = "test.run";
+const SCOPE = "idemtest.run";
 
 describe("withIdempotency", () => {
   beforeEach(async () => {
-    await prisma.idempotencyKey.deleteMany({
-      where: { scope: SCOPE },
-    });
-    await prisma.systemConfig.deleteMany({ where: { key: { startsWith: "test.idem." } } });
+    await prisma.idempotencyKey.deleteMany({ where: { scope: SCOPE } });
   });
 
   it("runs fn exactly once for two concurrent calls with the same key", async () => {
     let calls = 0;
     const slowFn = async (): Promise<{ ok: true }> => {
       calls++;
-      // small delay so the two promises overlap
       await new Promise((r) => setTimeout(r, 50));
       return { ok: true };
     };
@@ -26,7 +22,6 @@ describe("withIdempotency", () => {
       withIdempotency({ scope: SCOPE, key: "k1", userId: "u1" }, slowFn),
     ]);
 
-    // Exactly one ran fn; the other got a stored result (or a clean in-flight).
     expect(calls).toBe(1);
     const fulfilled = [a, b].filter((r) => r.status === "fulfilled");
     expect(fulfilled.length).toBeGreaterThanOrEqual(1);
@@ -61,7 +56,7 @@ describe("withIdempotency", () => {
     await expect(
       withIdempotency({ scope: SCOPE, key: "k3" }, flaky)
     ).rejects.toThrow("boom");
-    // No completed row was stored, so a retry re-runs.
+
     const retry = await withIdempotency({ scope: SCOPE, key: "k3" }, flaky);
     expect(retry).toEqual({ attempt: 2 });
     expect(calls).toBe(2);
@@ -75,7 +70,6 @@ describe("withIdempotency", () => {
     };
 
     const p1 = withIdempotency({ scope: SCOPE, key: "k4" }, fn);
-    // Give p1 a tick to claim the key.
     await new Promise((r) => setTimeout(r, 10));
 
     await expect(

@@ -7,6 +7,7 @@ export default defineConfig({
     environment: "node",
     include: ["lib/**/*.test.ts", "prisma/**/*.test.ts"],
     pool: "forks",
+    fileParallelism: false, // run test files sequentially — they share a DB
     testTimeout: 20_000,
   },
   resolve: {

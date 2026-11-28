@@ -4,11 +4,15 @@ import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { formatCurrency, formatDate } from "@/lib/format";
+import { formatCurrencyKobo } from "@/lib/money";
 import { withdrawInvestmentAction } from "@/lib/investments/actions";
 import type { Investment, InvestmentStatus } from "@/lib/types";
 
-interface InvestmentWithTitle extends Investment {
+interface InvestmentWithMeta extends Investment {
   opportunityTitle: string;
+  accruedKobo: string; // BigInt serialized as string
+  elapsedDays: number;
+  totalDays: number;
 }
 
 const STATUS_LABELS: Record<InvestmentStatus, string> = {
@@ -35,7 +39,7 @@ const STATUS_FILTERS: Array<{ value: InvestmentStatus | "all"; label: string }> 
 export function InvestmentsClient({
   investments,
 }: {
-  investments: InvestmentWithTitle[];
+  investments: InvestmentWithMeta[];
 }) {
   const searchParams = useSearchParams();
   const successMessage = searchParams.get("success");
@@ -174,9 +178,17 @@ export function InvestmentsClient({
                       </p>
                     </div>
                     <div>
-                      <p className="text-charcoal/50">Illustrative Earnings</p>
+                      <p className="text-charcoal/50">
+                        Accrued return (payable at maturity)
+                      </p>
                       <p className="text-emerald font-medium">
-                        {formatCurrency(inv.earnings)}
+                        {formatCurrencyKobo(BigInt(inv.accruedKobo))}
+                      </p>
+                      <p className="text-[11px] text-charcoal/40">
+                        Day {inv.elapsedDays} of {inv.totalDays}
+                        {inv.status === "matured" || inv.status === "withdrawn"
+                          ? " · paid"
+                          : " · locked"}
                       </p>
                     </div>
                     <div>
