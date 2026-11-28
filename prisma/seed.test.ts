@@ -16,6 +16,8 @@ describe("seed invariants", () => {
             { reference: { startsWith: "investment.create:" } },
             { reference: { startsWith: "investment.reinvest:" } },
             { reference: { startsWith: "investment.withdraw:" } },
+            { reference: { startsWith: "investment.refund:" } },
+            { reference: { startsWith: "earlyexit.payout:" } },
             { reference: { startsWith: "deposit.confirm:" } },
             { reference: { startsWith: "withdrawal." } },
           ],

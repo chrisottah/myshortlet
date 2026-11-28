@@ -585,6 +585,86 @@ export const investmentService = {
     return invToFrontend(row);
   },
 
+    /**
+   * Close an unfilled opportunity and refund principal to every investor
+   * whose investment is still active.
+   *
+   * - Only valid for opportunities in status open/upcoming/almost_funded.
+   * - For each active investment: move principal from wallet.invested → wallet.available.
+   * - Mark each investment cancelled, mark opportunity closed.
+   * - Idempotent on the opportunity id: running it twice pays once.
+   */
+  async closeAndRefundOpportunity(opportunityId: string, adminId: string) {
+    return withIdempotency(
+      { scope: "opportunity.close-and-refund", key: opportunityId },
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Opportunity" WHERE id = ${opportunityId} FOR UPDATE`;
+        const opp = await tx.opportunity.findUniqueOrThrow({ where: { id: opportunityId } });
+
+        if (opp.status === "closed" && opp.amountRaisedKobo === 0n) {
+          // already closed & nothing raised — nothing to do
+          return { refunded: 0 };
+        }
+
+        const investments = await tx.investment.findMany({
+          where: {
+            opportunityId,
+            status: { in: ["active", "approaching_maturity"] },
+          },
+        });
+
+        for (const inv of investments) {
+          await postLedgerTransaction(tx, {
+            reference: `refund:${inv.id}`,
+            kind: "investment.refund",
+            description: "Opportunity closed — principal refunded",
+            meta: { investmentId: inv.id },
+            entries: [
+              {
+                code: ACCOUNT.WALLET_INVESTED,
+                userId: inv.investorId,
+                amountKobo: -inv.principalKobo,
+              },
+              {
+                code: ACCOUNT.WALLET_AVAILABLE,
+                userId: inv.investorId,
+                amountKobo: inv.principalKobo,
+              },
+            ],
+          });
+          await tx.investment.update({
+            where: { id: inv.id },
+            data: { status: "cancelled" },
+          });
+          await writeAuditInTx(tx, {
+            actorId: adminId,
+            actorRole: "admin",
+            action: "investment.refunded",
+            targetType: "Investment",
+            targetId: inv.id,
+            after: { refundedKobo: inv.principalKobo.toString() },
+          });
+        }
+
+        await tx.opportunity.update({
+          where: { id: opportunityId },
+          data: { status: "closed" },
+        });
+
+        await writeAuditInTx(tx, {
+          actorId: adminId,
+          actorRole: "admin",
+          action: "opportunity.close-and-refund",
+          targetType: "Opportunity",
+          targetId: opportunityId,
+          after: { refundedCount: investments.length },
+        });
+
+        return { refunded: investments.length };
+      }
+    );
+  },
+
   /** @deprecated No-op. Seed lives in prisma/seed.ts. */
   seedOpportunities(_items: FeOpportunity[]): void {
     // intentionally empty

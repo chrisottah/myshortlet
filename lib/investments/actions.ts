@@ -97,3 +97,28 @@ export async function createInvestmentAction(formData: FormData) {
 
   redirect("/dashboard/investments?success=Investment+submitted+successfully");
 }
+
+export async function requestEarlyExitAction(formData: FormData) {
+  const investmentId = formData.get("investmentId");
+  if (!investmentId || typeof investmentId !== "string") {
+    redirect("/dashboard/investments?error=Invalid+investment");
+  }
+
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  if (user.role !== "investor") {
+    redirect("/dashboard/investments?error=Only+investors+can+request+early+exit");
+  }
+
+  let errorMessage: string | null = null;
+  try {
+    const { earlyExitService } = await import("@/lib/services/early-exit-service");
+    await earlyExitService.requestEarlyExit(investmentId, user.id);
+  } catch (err) {
+    errorMessage = err instanceof Error ? err.message : "Request failed";
+  }
+  if (errorMessage) {
+    redirect(`/dashboard/investments?error=${encodeURIComponent(errorMessage)}`);
+  }
+  redirect("/dashboard/investments?success=Early+exit+request+submitted");
+}

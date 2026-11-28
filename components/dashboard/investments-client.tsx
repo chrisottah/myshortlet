@@ -21,6 +21,7 @@ const STATUS_LABELS: Record<InvestmentStatus, string> = {
   approaching_maturity: "Approaching Maturity",
   matured: "Matured",
   withdrawn: "Withdrawn",
+  withdrawn_early: "Withdrawn (Early)",
   reinvested: "Reinvested",
   cancelled: "Cancelled",
 };
@@ -226,7 +227,19 @@ export function InvestmentsClient({
                         </Link>
                       </>
                     )}
+
+                    {(inv.status === "active" || inv.status === "approaching_maturity") && (
+                      <button
+                        type="button"
+                        title="Coming soon — the business team has not finalised early-exit terms"
+                        disabled
+                        className="text-xs px-3 py-2 rounded-lg border border-charcoal/15 text-charcoal/40 cursor-not-allowed"
+                      >
+                        Request early exit (Coming soon)
+                      </button>
+                    )}
                   </div>
+
                 </div>
               )}
             </div>

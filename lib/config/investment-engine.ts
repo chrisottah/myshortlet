@@ -2,6 +2,7 @@
 
 import { InvestmentStatus } from "@/lib/types";
 import { INVESTMENT_CONFIG } from "./investment";
+import type { EarlyExitConfig } from "./early-exit";
 
 const DAY_MS = 1000 * 60 * 60 * 24;
 
@@ -184,5 +185,63 @@ export function buildInvestmentCalculation(
     maturityValue: amount + earnings,
     termDays,
     dailyAccrual: Math.floor(earnings / termDays),
+  };
+}
+
+// ============================================================================
+// Early exit quote
+// ============================================================================
+export interface EarlyExitQuote {
+  /** Accrued return before forfeit and penalty. */
+  accruedKobo: bigint;
+  /** Portion of accrued return the investor forfeits (config forfeitFraction). */
+  forfeitedKobo: bigint;
+  /** Additional penalty (principal or accrued, per config). */
+  penaltyKobo: bigint;
+  /** What the investor actually receives. */
+  payoutKobo: bigint;
+  /** For UI: the principal portion (always full, unless override). */
+  principalKobo: bigint;
+}
+
+export function calculateEarlyExitQuote(params: {
+  principalKobo: bigint;
+  earningsKobo: bigint;
+  investedAt: Date;
+  maturityDate: Date;
+  config: EarlyExitConfig;
+  now?: Date;
+}): EarlyExitQuote {
+  const { principalKobo, earningsKobo, investedAt, maturityDate, config, now = new Date() } = params;
+
+  if (!config.available || config.penaltyType === null || config.penaltyPct === null || config.forfeitFraction === null) {
+    throw new Error("Early exit is not configured");
+  }
+
+  const accruedKobo = calculateAccruedEarningsKobo({
+    earningsKobo,
+    investedAt,
+    maturityDate,
+    now,
+  });
+
+  const forfeitedKobo =
+    (accruedKobo * BigInt(Math.round(config.forfeitFraction * 10_000))) / 10_000n;
+
+  const accruedAfterForfeit = accruedKobo - forfeitedKobo;
+
+  const penaltyBase =
+    config.penaltyType === "percentage_of_principal" ? principalKobo : accruedAfterForfeit;
+  const penaltyKobo =
+    (penaltyBase * BigInt(Math.round(config.penaltyPct * 10_000))) / 10_000n;
+
+  const payoutKobo = principalKobo + accruedAfterForfeit - penaltyKobo;
+
+  return {
+    principalKobo,
+    accruedKobo,
+    forfeitedKobo,
+    penaltyKobo,
+    payoutKobo: payoutKobo < 0n ? 0n : payoutKobo,
   };
 }

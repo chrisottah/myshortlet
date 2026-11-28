@@ -34,6 +34,7 @@ export type InvestmentStatus =
   | "approaching_maturity"
   | "matured"
   | "withdrawn"
+  | "withdrawn_early"
   | "reinvested"
   | "cancelled";
 

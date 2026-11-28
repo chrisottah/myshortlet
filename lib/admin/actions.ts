@@ -182,3 +182,40 @@ export async function createOpportunityForProperty(propertyId: string, formData:
 
   redirect(`/admin/properties?success=Opportunity%20listed`);
 }
+
+export async function approveEarlyExitAction(requestId: string) {
+  const admin = await requireAdmin();
+  const { earlyExitService } = await import("@/lib/services/early-exit-service");
+  try {
+    await earlyExitService.approveEarlyExit(requestId, admin.id);
+  } catch (err) {
+    redirect(`/admin/early-exits?error=${encodeURIComponent(err instanceof Error ? err.message : "Approval failed")}`);
+  }
+  redirect("/admin/early-exits?success=Approved");
+}
+
+export async function rejectEarlyExitAction(requestId: string, formData: FormData) {
+  const admin = await requireAdmin();
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!reason) {
+    redirect(`/admin/early-exits/${requestId}?error=Reason+is+required`);
+  }
+  const { earlyExitService } = await import("@/lib/services/early-exit-service");
+  try {
+    await earlyExitService.rejectEarlyExit(requestId, admin.id, reason);
+  } catch (err) {
+    redirect(`/admin/early-exits?error=${encodeURIComponent(err instanceof Error ? err.message : "Rejection failed")}`);
+  }
+  redirect("/admin/early-exits?success=Rejected");
+}
+
+export async function closeAndRefundAction(opportunityId: string) {
+  const admin = await requireAdmin();
+  const { investmentService } = await import("@/lib/services/investment-service");
+  try {
+    const result = await investmentService.closeAndRefundOpportunity(opportunityId, admin.id);
+    redirect(`/admin/properties?success=${encodeURIComponent(`Closed; ${result.refunded} investment(s) refunded`)}`);
+  } catch (err) {
+    redirect(`/admin/properties?error=${encodeURIComponent(err instanceof Error ? err.message : "Close failed")}`);
+  }
+}
