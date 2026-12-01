@@ -6,6 +6,11 @@ import { withIdempotency } from "@/lib/idempotency";
 import { postLedgerTransaction } from "@/lib/ledger/post";
 import { ACCOUNT } from "@/lib/ledger/accounts";
 import { writeAuditInTx } from "@/lib/audit/log";
+import {
+  lockRateForDeposit,
+  NoRateAvailableError,
+  StaleRateError,
+} from "@/lib/payments/rate-lock";
 
 export const paymentService = {
   async getAll() {
@@ -117,24 +122,45 @@ export const paymentService = {
     });
   },
 
-  async initiateCryptoDeposit(input: {
+    async initiateCryptoDeposit(input: {
     userId: string;
     amountKobo: bigint;
     cryptoAsset: "USDT" | "USDC" | "BTC" | "ETH";
     cryptoNetwork: string;
     cryptoTxHash: string;
   }) {
-    return prisma.deposit.create({
-      data: {
-        userId: input.userId,
-        method: "crypto",
-        amountKobo: input.amountKobo,
-        status: "pending",
-        cryptoAsset: input.cryptoAsset,
-        cryptoNetwork: input.cryptoNetwork,
-        cryptoTxHash: input.cryptoTxHash,
-        idempotencyKey: `deposit.crypto:${input.userId}:${input.cryptoTxHash}`,
-      },
+    return prisma.$transaction(async (tx) => {
+      const deposit = await tx.deposit.create({
+        data: {
+          userId: input.userId,
+          method: "crypto",
+          amountKobo: input.amountKobo,
+          status: "pending",
+          cryptoAsset: input.cryptoAsset,
+          cryptoNetwork: input.cryptoNetwork,
+          cryptoTxHash: input.cryptoTxHash,
+          idempotencyKey: `deposit.crypto:${input.userId}:${input.cryptoTxHash}`,
+        },
+      });
+
+      // Rate lock is best-effort at deposit creation. If FxRate is empty or
+      // stale, the deposit stays pending with lockedRate = null; admin can
+      // reconcile at confirm time. Contrast with withdrawals, where a missing
+      // rate is fatal — we refuse to queue a payout we can't price.
+      try {
+        return await lockRateForDeposit(tx, deposit.id);
+      } catch (err) {
+        if (
+          err instanceof NoRateAvailableError ||
+          err instanceof StaleRateError
+        ) {
+          console.warn(
+            `[payment] crypto deposit ${deposit.id} rate lock skipped: ${err.message}`
+          );
+          return deposit;
+        }
+        throw err;
+      }
     });
   },
 

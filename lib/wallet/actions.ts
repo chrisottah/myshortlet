@@ -86,7 +86,8 @@ export async function submitWithdrawal(formData: FormData) {
   let destinationWalletAddress = "";
 
   if (method === "crypto") {
-    destinationWalletAddress = (formData.get("destinationWalletAddress") as string) ?? "";
+    destinationWalletAddress =
+      (formData.get("destinationWalletAddress") as string) ?? "";
     if (!destinationWalletAddress) {
       walletError("Enter a destination wallet address.");
     }
@@ -97,13 +98,29 @@ export async function submitWithdrawal(formData: FormData) {
     }
   }
 
+  // B4.1: client nonce for idempotency (B4.3 will add the hidden form field).
+  // Absent → withdrawal-service derives a content+minute fallback.
+  const idempotencyKey =
+    (formData.get("idempotencyKey") as string | null) ?? undefined;
+
   try {
     if (method === "crypto") {
+      // B4.1: destinationAsset drives the FX rate lock at creation.
+      // B4.3 will make the form send it; until then, omitted → no rate lock.
+      const destinationAsset = (formData.get("destinationAsset") as
+        | "USDT"
+        | "USDC"
+        | "BTC"
+        | "ETH"
+        | null) ?? undefined;
+
       await withdrawalService.requestWithdrawal({
         userId: user.id,
         amount,
         method: "crypto",
         destinationWalletAddress,
+        destinationAsset,
+        idempotencyKey,
       });
     } else {
       await withdrawalService.requestWithdrawal({
@@ -111,6 +128,7 @@ export async function submitWithdrawal(formData: FormData) {
         amount,
         method: "bank_transfer",
         destinationBank,
+        idempotencyKey,
       });
     }
   } catch (err) {

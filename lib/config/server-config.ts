@@ -87,3 +87,14 @@ function fallbackConfig(): LiveInvestmentConfig {
 export function invalidateInvestmentConfigCache(): void {
   cache = null;
 }
+
+// ---------------------------------------------------------------------------
+// Generic SystemConfig reader — added B4.1. Used by payments config (fees,
+// rate-lock max age). Falls back to null so callers default explicitly.
+// ---------------------------------------------------------------------------
+
+export async function getConfigValue<T = unknown>(key: string): Promise<T | null> {
+  const row = await prisma.systemConfig.findUnique({ where: { key } });
+  if (!row) return null;
+  return row.value as T;
+}
