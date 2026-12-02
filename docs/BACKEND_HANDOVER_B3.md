@@ -1,38 +1,25 @@
-**Yes — start a new chat.** This one is deep into its context window, and continuing risks exactly the problem the original handover doc warned about: the AI forgetting earlier decisions and "guessing, which has caused rework before."
+## `b4.5-green` on `origin` — B4 is fully done
 
-But we shouldn't restart without a handover. I've written one below. Save it as a file in the repo, commit it, and start the new chat with **that file's raw URL** (not a paste — the file is the source of truth).
+One small note before the handover: `prisma migrate dev` said **"Already in sync, no schema change"**. That means at some point between my spec and your apply, the `tier Tier?` field was added to `schema.prisma` *and* the migration was applied — but the timing is ambiguous. The migration file exists (`20261202213747_property_tier/migration.sql`), and the build is green, so the DB and schema agree. Nothing to fix. Just recording it so future-you doesn't wonder.
 
-## Recommended workflow
-
-1. Copy the handover below into `docs/BACKEND_HANDOVER_B3.md` in your repo.
-2. Commit and push it.
-3. Start a new chat with just this prompt:
-
-> Read this file and continue the MyShortlet backend build from B4: `https://raw.githubusercontent.com/chrisottah/myshortlet/main/docs/BACKEND_HANDOVER_B3.md`
->
-> The original handover doc (`MyShortlet — Backend Build Handover Prompt`) is the spec; this file records what's been implemented and the decisions made since. Start by checking `git log --oneline -5` and `git tag` to confirm you're at `b3.3-green`. Then pick up B4.
-
-That way, the new chat has:
-- The spec (original handover doc)
-- The current state (this file)
-- The actual code (the repo, via blob URLs)
-- The tag history (to confirm nothing's out of sync)
-
-No information can get lost in a chat handover if the file is committed — worst case the new chat re-reads from the repo.
+Also worth flagging: `investmentService.createOpportunity` apparently *does not* require `tier` explicitly — the call worked, so tier is being inherited via `minInvestment`. Invariant holds.
 
 ---
 
-## Save this as `docs/BACKEND_HANDOVER_B3.md`
+# `docs/BACKEND_HANDOVER_B4.md`
 
-```markdown
-# MyShortlet Backend — Handover at b3.3-green
+Save this as the new handover, replacing the previous version. Commit + push.
 
-**Status:** B0 through B3.3 complete. Committed and tagged. 37/37 tests, clean build at 35 routes.
-**Date:** 28 November 2026
-**Tags on `origin/main`:** `b2-green`, `b3.1-green`, `b3.2-green`, `b3.3-green`
-**Latest commit:** `c1b9edb` (B3.3)
+````markdown
+# MyShortlet Backend — Handover at b4.5-green
 
-Read the original handover document first (`MyShortlet — Backend Build Handover Prompt`). It is the spec. This file records what's been implemented and the decisions made during the build — read it second.
+**Status:** B0 through B4.5 complete. B4 payments layer + admin property creation + state/tier/filter additions landed.
+**Date:** 2 December 2026
+**Tags on `origin/main`:** `b2-green`, `b3.1-green`, `b3.2-green`, `b3.3-green`, `b3.3-handover`, `b4.1-green`, `b4.1-frontend-green`, `b4.2-green`, `b4.3-green`, `b4.4-green`, `b4.5-green`
+**Latest commit at handover:** `9c39332` (B4.5)
+**Gate:** 69/69 tests, clean build, 37 routes.
+
+Read the original handover document first (`MyShortlet — Backend Build Handover Prompt`). It is the spec. Read this file second; it records the decisions made during the build, including the changes to the spec that happened during B4.
 
 ---
 
@@ -47,11 +34,19 @@ Read the original handover document first (`MyShortlet — Backend Build Handove
 | B3.1 — `investmentService` + `createInvestment` | Done | `b3.1-green` |
 | B3.2 — Maturity job, accrual, reinvest | Done | `b3.2-green` |
 | B3.3 — Early exit (gated), close-and-refund | Done | `b3.3-green` |
-| **B4 — Payments (deposit/withdrawal queues, crypto, rate locks)** | **Next** | |
+| B4.1 — Withdrawal idempotency, fee ledger split, crypto rate locks | Done | `b4.1-green` |
+| B4.1-frontend — Homepage redesign, `/submit-property`, property-owner role removal, funding cap removal, admin inquiries | Done | `b4.1-frontend-green` |
+| B4.2 — Payment provider stubs, deposit expiry, wallet instructions | Done | `b4.2-green` |
+| B4.3 — Admin deposit and withdrawal queues | Done | `b4.3-green` |
+| B4.4 — Admin property creation with disk image upload (draft-first) | Done | `b4.4-green` |
+| B4.5 — Property tier, state filter, free-text city/area, 37 Nigerian states, encType fix | Done | `b4.5-green` |
+| **Next — B4.6 Property edit page** (see §3.6) | | |
 | B5 — Identity + comms (KYC, email pages, password reset, consents) | | |
-| B6 — Admin completion (queues, config, reconciliation) | | |
-| B7 — Frontend corrections (§9) | | |
+| B6 — Admin completion (config editor, users, KYC, early-exits, maker–checker) | | |
+| B7 — Frontend corrections (R2 upload, real aggregates, mobile, dark mode) | | |
 | B8 — Hardening + VPS deploy | | |
+
+**Important:** the business direction changed during B4. See §3 for the changes and their implications. The original spec assumed a property-owner-facing product; that assumption is now dead.
 
 ---
 
@@ -60,22 +55,13 @@ Read the original handover document first (`MyShortlet — Backend Build Handove
 - **Node 24.20.0**, npm, macOS locally.
 - **Postgres 16** in Docker (OrbStack) on `localhost:5432`, container `myshortlet-pg`, volume `myshortlet-pgdata`. Schema: `myshortlet` DB, user `myshortlet`, password `myshortlet_dev`.
 - **VPS provisioned** (Ubuntu 24.04, 2 vCPU / 4 GB / 60 GB, IP `69.197.145.3:10022`). Not yet deployed. Deploy target at B8.
-- **Prisma 6.19.3** (pinned to 6 — not 7). `package.json` has `"prisma": { "seed": "tsx prisma/seed.ts" }` block.
-- **Vitest 5.1.2**, `fileParallelism: false` (test files run sequentially because they share the DB).
-- **Object storage:** not yet. R2 planned at B7/B8. Photos still served from `public/` paths in seed data.
-- **Auth:** hand-rolled DB sessions (opaque session id in httpOnly cookie), argon2id password hashing. No Better Auth / Auth.js — the `Session` table, `createSessionForUser`, `getCurrentUser`, `getCurrentUserFull`, `destroySession`, `requireRole`, `requireUser` are the whole auth layer.
+- **Prisma 6.19.3** (pinned). `package.json` has `"prisma": { "seed": "tsx prisma/seed.ts" }`.
+- **Vitest 5.1.2**, `fileParallelism: false` (test files run sequentially — they share the DB).
+- **Object storage:** disk-based, `public/uploads/properties/<propertyId>/<uuid>.<ext>`. R2 migration deferred indefinitely — may stay on disk on the VPS.
+- **Auth:** hand-rolled DB sessions (opaque session id in httpOnly cookie), argon2id hashing.
 
 ### Env vars required
-
-```
-DATABASE_URL="postgresql://myshortlet:myshortlet_dev@localhost:5432/myshortlet"
-ENCRYPTION_KEY="<64 hex chars>"      # AES-256-GCM for bank account numbers
-ADMIN_EMAIL="..."                     # for SEED_MODE=reference
-ADMIN_PASSWORD="..."                  # for SEED_MODE=reference
-APP_URL="http://localhost:3000"       # used in password-reset / verify-email links
-ALLOW_DEMO_LOGIN="true"               # only on local / staging
-JOB_SECRET="<64 hex chars>"           # auth header for /api/jobs/* endpoints
-```
+DATABASE_URL="postgresql://myshortlet:myshortlet_dev@localhost:5432/myshortlet" ENCRYPTION_KEY="<64 hex chars>" # AES-256-GCM for bank account numbers ADMIN_EMAIL="..." # for SEED_MODE=reference ADMIN_PASSWORD="..." # for SEED_MODE=reference APP_URL="http://localhost:3000" ALLOW_DEMO_LOGIN="true" # only on local / staging JOB_SECRET="<64 hex chars>" # auth header for /api/jobs/* endpoints
 
 ### Run gate (every chunk)
 
@@ -85,355 +71,513 @@ npm test && npm run build
 
 Do NOT commit unless both are green.
 
+### Font gotcha — resolved
+
+`next/font/google` was replaced with `<link>` tags in `app/layout.tsx` at commit `8b190de` (within `b4.2-green`). The Turbopack font flake (`Module not found: @vercel/turbopack-next/internal/font/google/font`) no longer occurs. **Do not reintroduce `next/font/google`.**
+
+### Nigerian states — seeded
+
+`prisma/sql/seed-nigerian-states.sql` seeds all 36 states + FCT (37 total). **Safe to re-run** (`ON CONFLICT ("countryId", "name") DO NOTHING`), but the ids are slugified from the name with no state suffix — so `region_lagos` = "Lagos", not "Lagos State". Original seed had `region_lagos` = "Lagos State"; a rename brought them into alignment before the state seed ran. On a fresh DB with the current `seed.ts`, you may need to run the UPDATE renames first if the seed still uses "… State" names. To run on a new DB:
+
+```bash
+docker exec -i myshortlet-pg psql -U myshortlet -d myshortlet < prisma/sql/seed-nigerian-states.sql
+```
+
 ---
 
-## 3. Architecture decisions made
+## 3. Business-direction changes made during B4
+
+These changes override the original spec. Read this section carefully; the original handover prompt still describes a property-owner role that no longer exists.
+
+### 3.1 — Property owners have no product surface
+
+Originally, property owners had a dashboard, a login, an apply wizard, and a live view of their properties. **All of that is removed.**
+
+- No owner dashboard, no owner login, no owner onboarding.
+- Property owners reach the platform via `/submit-property` — a contact form. No account.
+- Submissions go to `PropertyInquiry` (model added at 2A, migration `property_inquiry`).
+- Admin reviews inquiries at `/admin/inquiries`.
+- Accepted properties are listed **with no reference to the owner**. `Property.ownerId` is always `null` and `sourceType` is always `company_sourced` for new properties.
+- Owners are paid outside the platform. No owner-facing financial flow exists or will exist.
+
+Implication: **two roles only** — `investor` (default) and `admin`. `Role.property_owner` enum value still exists in schema but nothing creates users with it. See §6 for eventual cleanup migration.
+
+### 3.2 — No funding target, no funding bar
+
+- `targetAmount` optional in `createOpportunity`, stored as `0` when omitted.
+- No capacity check in `createInvestment` or `reinvest`.
+- `OpportunityStatus.almost_funded` and `funded` no longer produced. Only `upcoming` → `open` → `closed`.
+- Funding bar gone from `/opportunities/[slug]`. Card shows term range, min amount, illustrative return — nothing about amount raised.
+- `amountRaisedKobo` still increments as internal "total invested." Not surfaced.
+- Dev DB cleaned: `almost_funded`/`funded` rows set to `open` or `closed`, badges cleaned.
+- Test `"rejects investments that would exceed the target"` renamed to `"allows investments beyond the original target (no funding cap)"` — asserts investment succeeds.
+
+### 3.3 — Homepage redesigned
+
+- 3D orbiting hero (CSS-3D cards, `INVESTMENT_CONFIG`-driven, mouse-tilt). `components/marketing/hero.tsx` + `.orbit-*` rules in `app/globals.css`.
+- Card content shows percentage + duration only.
+- Primary CTA: "Invest in Shortlets". Secondary: "How It Works".
+- Stats row removed.
+- "Own a Property" band slimmed to CTA linking to `/submit-property`.
+- Homepage was a **restore** — `app/page.tsx` clobbered in B3.1 by an accidental duplicate of `app/dashboard/page.tsx`. Restored version is Prisma-backed and current.
+
+### 3.4 — Admin inquiries page
+
+- `PropertyInquiry` model with `status: received | contacted | closed`.
+- `lib/inquiries/actions.ts` — public `submitPropertyInquiry` (server action, honeypot).
+- `lib/inquiries/admin-actions.ts` — `setInquiryStatus` (hidden-form-input, no `bind`).
+- `app/admin/inquiries/page.tsx`.
+- Nav item in `admin-shell.tsx`.
+
+### 3.5 — Deposit instructions on wallet page
+
+- `SystemConfig["payments.bankAccount"]` = `{ bankName, accountNumber, accountName }`.
+- `SystemConfig["payments.cryptoWallets"]` = `[{ asset, network, address }, ...]`.
+- `lib/payments/payment-instructions.ts` reads both, validates shape.
+- `components/dashboard/payment-instructions-card.tsx` renders them above the deposit form.
+- **Config keys are SQL-only today.** B6 will add `/admin/config`.
+
+### 3.6 — Property tier + state + free-text city/area (B4.5)
+
+Added at B4.5:
+
+- **`Property.tier Tier?`** — set at admin property creation. Determines the tier at opportunity-listing time (min investment and presets come from the `PropertyClass` row for that tier).
+- **State dropdown** — `Region` rows under Nigeria (37 seeded).
+- **Country fixed** — display-only "Nigeria", `countryId` submitted as hidden input.
+- **City/Area free text** — `createPropertyAction` does `findOrCreateCity(regionId, name)`. Case-insensitive match; creates a `City` row if none exists. Two tiers of "Wuse II" vs "Wuse 2" produce two rows — accepted; admin is a small team.
+- **State filter** on `/opportunities` — `stateByOpportunityId` + `availableStates` props to `OpportunitiesGrid`; new `<Select>` in filter bar.
+- **Tier inherited by opportunity** — `createOpportunityForProperty` reads `Property.tier`, looks up `PropertyClass`, uses `minInvestmentKobo` as the opportunity's `minInvestment`. Admin no longer picks min investment manually; the form shows tier + min investment read-only.
+- **encType bug fixed** — Next 16 React 19 forms with server actions auto-set `multipart/form-data`. Manual `encType` was deleted from `create-property-client.tsx`.
+
+**B4.6 (next):** there is still no property **edit** page. If you mistype a title, wrong tier, or want to swap images, you must do it in psql. Adding an edit page at `/admin/properties/[id]/edit` that reuses the create form (pre-filled, with image add/remove) is the natural next chunk.
+
+---
+
+## 4. Architecture decisions still in force
 
 ### Money is BigInt kobo everywhere in the backend
 
-- **DB columns** — `BigInt` for kobo amounts (`principalKobo`, `amountKobo`, `availableBalance`, …), `Decimal` for crypto amounts and rates.
-- **Services** — return the frontend `Investment` / `Property` / `Opportunity` types with **naira `number`**, via adapters (`invToFrontend`, `oppToFrontend`, `toFrontend`). The adapter does `koboToNaira` / `nairaToKobo` at the boundary.
-- **`lib/money.ts`** — the only place that converts: `nairaToKobo(n)`, `koboToNaira(b)`, `formatCurrencyKobo(b)`, `formatCurrencyNaira(n)`.
-- **Frontend types** — still naira `number` for B2-compat. B7 will migrate them.
-- **Never** use `Number` on a BigInt in production code (only in adapter output).
+DB: `BigInt` for kobo amounts, `Decimal` for crypto amounts/rates. Services: return frontend types with naira `number` via adapters. `lib/money.ts` is the only conversion point. Never `Number` a `BigInt` in production code except in adapter output.
 
 ### Ledger
 
-- **`LedgerEntry.amountKobo` is signed**: `+` credit, `-` debit. Invariant: sum = 0 per transaction.
-- **`lib/ledger/post.ts`** — `postLedgerTransaction(tx, opts)` is the **only** function that writes money. All money movements go through it.
-  - Resolves account IDs on demand via `ensureAccount`.
-  - Writes one `LedgerTransaction` + N `LedgerEntry` rows.
-  - **Updates the cached `Wallet` balances in the same transaction** — this is why "wallet cached = sum of ledger entries" holds by construction.
-  - Rejects unbalanced transactions.
-- **`lib/ledger/accounts.ts`** — canonical account codes:
-  - Per-user (liability): `wallet.available`, `wallet.invested`, `wallet.earnings`, `wallet.held`.
-  - Platform: `deposits.designated` (asset), `payouts` (asset), `accrued.liability` (liability), `fees` (revenue).
-  - `@@unique([code, userId])` on `LedgerAccount` — one `wallet.available` row per user, one `deposits.designated` row total (`userId = null`).
+`LedgerEntry.amountKobo` signed (+credit, -debit). Invariant: **sum = 0 per transaction**. `lib/ledger/post.ts` — `postLedgerTransaction(tx, opts)` is the only function that writes money.
+
+`lib/ledger/accounts.ts` — canonical codes:
+
+- Per-user (liability): `wallet.available`, `wallet.invested`, `wallet.earnings`, `wallet.held`.
+- Platform: `deposits.designated` (asset), `payouts` (asset), `accrued.liability` (liability), `fees` (revenue).
+
+`@@unique([code, userId])`.
 
 ### Idempotency
 
-- **`lib/idempotency.ts`** — `withIdempotency({ scope, key, userId }, fn)`.
-- **Concurrency primitive:** the unique constraint on `IdempotencyKey.key`. Two parallel calls race to `create`; the loser catches `P2002`, re-reads, and returns the cached result or fails with `IdempotencyInFlight`.
-- **Lifecycle:** `in_flight` claim → `done` result. On `fn` throw, the claim is released so a retry re-runs.
-- **Every money action is idempotent:** `deposit.confirm:<depositId>`, `investment.create:<key>`, `maturity.payout:<investmentId>`, `investment.withdraw:<investmentId>`, `investment.reinvest:<investmentId>`, `earlyexit.request:<investmentId>`, `earlyexit.approve:<requestId>`, `opportunity.close-and-refund:<opportunityId>`.
-- **Caller rule:** if the wrapped function is called twice with the same key, the **second call returns the cached result**, NOT a re-execution. Tests that assert "no double effect" must check **wallet balances unchanged**, not `fn` return values.
+`lib/idempotency.ts` — `withIdempotency({ scope, key, userId }, fn)`. Unique constraint on `IdempotencyKey.key`. On `fn` throw, claim released.
+
+Wrapped money actions:
+- `deposit.confirm:<depositId>`
+- `deposit.reject:<depositId>`
+- `withdrawal.request:<key>`
+- `withdrawal.complete:<withdrawalId>`
+- `withdrawal.reject:<withdrawalId>`
+- `investment.create:<key>`
+- `investment.withdraw:<investmentId>`
+- `investment.reinvest:<investmentId>`
+- `maturity.payout:<investmentId>`
+- `earlyexit.request:<investmentId>`
+- `earlyexit.approve:<requestId>`
+- `opportunity.close-and-refund:<opportunityId>`
+
+**Caller rule:** second call with same key returns cached result. Tests asserting "no double effect" must check wallet balances.
 
 ### Audit
 
-- **`lib/audit/log.ts`** — two functions:
-  - `writeAudit(input)` — best-effort, catches its own errors, never throws. For admin actions that aren't money.
-  - `writeAuditInTx(tx, input)` — inside the caller's transaction. For money actions that must not commit without an audit row.
-- **`AuditLog` is append-only.** No update / delete functions exported.
-- **`before` / `after` are JSON**, or omitted.
+`lib/audit/log.ts`: `writeAudit` (best-effort) and `writeAuditInTx` (inside tx). `AuditLog` append-only.
 
 ### Auth
 
-- **Session cookie is an opaque session id** (64 hex chars), httpOnly, secure in prod, sameSite=lax. **Never contains user data.**
-- **`lib/auth/session.ts`** — `createSessionForUser(userId)`, `getCurrentUser(): Promise<SessionUser | null>`, `getCurrentUserFull(): Promise<PrismaUserFull | null>`, `destroySession()`, `revokeAllSessionsForUser(userId)`.
-  - `SessionUser` = `{ id, email, firstName, lastName, role, emailVerified, onboardingComplete }`. Thin, for guards and navbar.
-  - `getCurrentUserFull` = full Prisma row with `investorProfile`, `partnerProfile`, `adminProfile`, `wallets`, `bankAccounts`, `cryptoAddresses`. For pages needing profile fields.
-- **`lib/auth/guards.ts`** — `requireUser()`, `requireRole(...roles)`, `assertOwnership(userId, session)`. Every server action and dashboard page uses one of these.
-- **`lib/auth/adapters.ts`** — `toFrontendInvestor`, `toFrontendOwner`, `toFrontendAdmin` for the layout/admin pages that need frontend `User` union shapes.
-- **`lib/auth/password.ts`** — argon2id, `hashPassword`, `verifyPassword`, `checkPasswordPolicy` (min 10, mixed case, digit).
-- **`proxy.ts`** (root) — Next 16 renamed `middleware.ts` → `proxy.ts`. Guards `/dashboard`, `/partner/dashboard`, `/admin` by **cookie presence** only; real auth is in the page's `requireRole()` call.
-- **`ALLOW_DEMO_LOGIN="true"`** unlocks the demo login buttons on `/login`. Only staging / local. Production = unset.
-- **Bank account numbers encrypted at rest** — `lib/crypto/encrypt.ts` (AES-256-GCM), `encrypt()` / `decrypt()` using `ENCRYPTION_KEY`.
-- **`server-only` guard** — imported by `lib/auth/session.ts` and `lib/auth/password.ts`. **Not** on `lib/crypto/encrypt.ts` (the seed imports it and `server-only` breaks `tsx`).
+Session cookie: opaque 64-hex session id, httpOnly, secure in prod, sameSite=lax. `lib/auth/session.ts` — `createSessionForUser`, `getCurrentUser`, `getCurrentUserFull`, `destroySession`, `revokeAllSessionsForUser`.
 
-### Investments
+`lib/auth/guards.ts` — `requireUser`, `requireRole`, `assertOwnership`. **Every server action and dashboard page uses one.**
 
-- **`createInvestment`** does `SELECT … FOR UPDATE` on the Opportunity row. Capacity is enforced by row-lock serialization + the check `amountRaisedKobo + amountKobo <= targetAmountKobo`. 10 concurrent investors can't exceed target.
-- **`Investment.totalReturnRate` is a snapshot** (Decimal at creation). A later `ReturnScheduleEntry` change can't alter existing investments.
-- **Opportunity status auto-advances** via `advanceOpportunityStatus(tx, oppId)`: `upcoming → open` (at openDate) → `almost_funded` (≥ 95% of target) → `funded` (target hit) → `closed` (at closeDate).
-- **`reinvestedFromId @unique`** — a matured investment can be reinvested at most once (DB-enforced).
-- **`InvestmentStatus`** — `pending | active | approaching_maturity | matured | withdrawn | withdrawn_early | reinvested | cancelled`.
-- **Frontend adapter fakes `termMonths` and `illustrativeReturnRate`** on Opportunity from config. The DB `Opportunity` has **neither** (per doc). B7 removes those fields from the frontend type.
+`lib/auth/actions.ts` — `getRedirectPathForRole` returns `/dashboard` for investor, `/admin` for admin. No `property_owner` case. `DEMO_EMAILS` no owner demo.
+
+`proxy.ts` — Next 16 renamed middleware. `PROTECTED_PREFIXES = ["/dashboard", "/admin"]`. Cookie-presence only; real auth in page.
+
+Bank account numbers encrypted at rest — `lib/crypto/encrypt.ts` (AES-256-GCM). `server-only` on `lib/auth/session.ts` and `lib/auth/password.ts`; **not** on `lib/crypto/encrypt.ts`.
+
+### Investments (post-§3.2)
+
+`createInvestment` does `SELECT ... FOR UPDATE` on `Opportunity` (row lock serializes `amountRaisedKobo` increments). No capacity enforcement. `Investment.totalReturnRate` snapshot. `reinvestedFromId @unique`.
+
+`advanceOpportunityStatus(tx, oppId)` — no `almost_funded`/`funded`. Only `upcoming` → `open` → `closed`.
+
+`createOpportunity({ targetAmount?: number, ... })` — target optional.
 
 ### Jobs
 
-- **`lib/jobs/maturity.ts`** — `runMaturityJob()`. For each `Investment` with `now >= maturityDate` and status `active | approaching_maturity`, in a `withIdempotency({ scope: "maturity.payout", key: invId })` transaction: post payout, set `matured`, audit. Idempotent.
-- **`lib/jobs/approaching-maturity.ts`** — `runApproachingMaturityJob()`. Flips `active → approaching_maturity` when `maturityDate <= now + approachingMaturityWindowDays * 24h`. Naturally idempotent (`WHERE status = 'active'`).
-- **`app/api/jobs/maturity/route.ts`** and **`app/api/jobs/approaching-maturity/route.ts`** — cron endpoints, protected by `x-job-secret: <JOB_SECRET>` header.
-- **No cron scheduler running yet.** At B8, Vercel Cron or systemd timer hits these hourly.
-- **Daily accrual is computed on read**, not stored. `calculateAccruedEarningsKobo` in `lib/config/investment-engine.ts` (BigInt).
+`lib/jobs/maturity.ts`, `lib/jobs/approaching-maturity.ts`. Cron endpoints at `app/api/jobs/*` — `x-job-secret: <JOB_SECRET>` header. No scheduler yet; B8 adds cron.
 
-### Early exit / close-and-refund
+### Early exit
 
-- **`lib/config/early-exit.ts`** — reads `SystemConfig` keys: `earlyExit.penaltyType`, `earlyExit.penaltyPct`, `earlyExit.forfeitFraction`, `earlyExit.autoApproveCapKobo`, `earlyExit.lockInDays`. All blank today → `available: false` → UI shows "Coming soon" (inert button).
-- **`lib/services/early-exit-service.ts`** — `getQuoteForInvestment`, `requestEarlyExit`, `approveEarlyExit`, `rejectEarlyExit`, `getPendingRequests`. Fully implemented and tested; waiting for business config to activate.
-- **`investmentService.closeAndRefundOpportunity(opportunityId, adminId)`** — refunds every active investment on an unfilled opportunity, marks cancelled, closes opportunity. Idempotent.
+`lib/config/early-exit.ts` reads `SystemConfig`. All blank → `available: false`. Service implemented + tested. Admin queue at `/admin/early-exits` does not exist yet (B6).
+
+### Payments layer (B4)
+
+**`lib/payments/provider.ts`** — `PaymentProvider` with `confirmDeposit` + `payoutWithdrawal`. Two implementations: `ManualBankProvider`, `ManualCryptoProvider`. Both return `{ success: true, providerRef }` unconditionally. `getPaymentProvider(method)`.
+
+**When you integrate a real gateway:**
+1. Provider calls become network requests that can timeout.
+2. "Payout sent but response lost" — needs an outbox/saga. `withIdempotency` alone cannot cover a provider call inside the tx.
+3. Keep the interface stable. Services shouldn't change.
+4. `providerRef` stored on `Deposit`/`Withdrawal`.
+
+**`lib/payments/payment-instructions.ts`** — reads `SystemConfig["payments.bankAccount"]` and `["payments.cryptoWallets"]`, validates, returns `{ bank, crypto[] }`.
+
+**`lib/payments/withdrawal-fee.ts`** — reads `SystemConfig["withdrawal.fee"]`. Cached 30s. `calculateWithdrawalFee(amountKobo, config)` clamps to `[0, amountKobo]`.
+
+**`lib/payments/rate-lock.ts`** — `SystemConfig["payments.fxRate"]` = `{ maxAgeSeconds }` (default 300). `getLatestRate(asset)`, `lockRateForDeposit`, `lockRateForWithdrawal`. Idempotent, immutable after lock. Deposits best-effort; withdrawals hard-fail.
+
+**Deposit expiry** — `SystemConfig["payments.depositExpiry"]` = `{ hours }` (default 24). `initiate*Deposit` sets `expiresAt`. `confirmDeposit` throws on expired. No cron.
+
+### Withdrawal flow (post-B4.1)
+
+`requestWithdrawal` — atomic, idempotent (content-or-nonce key). Crypto path locks rate.
+
+`completeWithdrawal` — idempotent on withdrawal id. Fee from config. Provider call. Ledger: debit `wallet.held`, credit `payouts` (amount − fee), credit `fees` (fee). Stores `feeKobo`, `providerRef`, `approvingAdminId`. Audit in tx.
+
+`rejectWithdrawal` — idempotent. Refund: debit `wallet.held`, credit `wallet.available`. Stores `failureReason`.
+
+**Critical:** `completeWithdrawal`'s `entries` array must be annotated `LedgerEntryInput[]` — otherwise TS narrows and `.push({ code: ACCOUNT.FEES })` fails the build.
+
+### Property creation (post-B4.4/B4.5)
+
+`lib/properties/uploads.ts` — `savePropertyImage(propertyId, file)` writes to `public/uploads/properties/<propertyId>/<uuid>.<ext>`. 5 MB max, JPEG/PNG/WebP/AVIF. `ImageUploadError` on validation failure.
+
+`lib/admin/property-actions.ts` — `createPropertyAction`:
+1. Validate form
+2. `findOrCreateCity(regionId, areaLabel)` (case-insensitive, upsert)
+3. `propertyService.submitProperty(...)` → status `submitted` (draft-ish; admin publishes via queue)
+4. `prisma.property.update({ data: { tier: tierRaw as Tier } })`
+5. Save images (rolls back to `rejected` on upload failure)
+6. Audit `property.created`
+7. Redirect to `/admin/properties?success=Property+created+as+draft`
+
+**Note:** `submitProperty` sets status `submitted`, not `draft`. But the queue client shows `submitted` under "Awaiting Review" and provides Start Review → approve → list. Admin-created properties also go through this, so they appear in the "Awaiting Review" section, not a dedicated "Drafts" section. If a distinct draft flow is wanted later, change `submitProperty` to accept an initial status.
+
+`app/admin/properties/new/page.tsx` — fetches Nigeria + regions + `PropertyClass` rows, passes to client.
+
+`components/admin/create-property-client.tsx` — Country fixed (hidden input), State dropdown, City/Area free text, Tier dropdown. **No `encType`** on the form (Next 16 sets it automatically for server actions).
+
+### Opportunity listing (post-B4.5)
+
+`createOpportunityForProperty`:
+1. Fetch property
+2. Require `Property.tier` set (else error redirect)
+3. Look up `PropertyClass` for that tier
+4. `minInvestment = propertyClass.minInvestmentKobo / 100`
+5. `createOpportunity({ propertyId, title, summary, minInvestment, maxInvestment, openDate, closeDate })`
+6. Set property status `live`
+
+`create-opportunity-client.tsx` — read-only tier panel + title/summary/max-investment/dates. No min-investment input.
+
+`app/admin/properties/[id]/list/page.tsx` — fetches `Property.tier`, `PropertyClass`, passes `tierName` + `minInvestment` to client.
 
 ### Test infrastructure
 
-- **`lib/test-helpers.ts`** — `ensureTestUser(userId, role)`, `cleanupTestUser(userId)`, `purgeTestLedger()`. **But:** cleanup in `beforeEach` must ALSO do inline deletes; the helper alone has gaps (see gotchas).
+`lib/test-helpers.ts` — `ensureTestUser`, `cleanupTestUser`, `purgeTestLedger`. `cleanupTestUser` deletes ledger entries by transaction (including platform-side counterparties), accounts, wallet, deposits, withdrawals, investments, idempotencyKeys, auditLogs, user.
 
----
-
-## 4. Invariants you must not break
-
-1. **`LedgerEntry.amountKobo` sums to 0 per transaction.** Enforced by `postLedgerTransaction`. `prisma/seed.test.ts` asserts it for production data.
-2. **Wallet cached balance = sum of its ledger entries.** Enforced by `postLedgerTransaction` (cache is updated inside the same transaction as the entries).
-3. **Every money write is idempotent.** Wrapped in `withIdempotency`. Webhook replay, double-click, cron re-run = safe.
-4. **`createInvestment` capacity:** `amountRaisedKobo + amountKobo <= targetAmountKobo` under row lock.
-5. **`Investment.totalReturnRate` snapshot:** post-creation schedule changes don't alter existing investments.
-6. **`reinvestedFromId @unique`:** a matured investment is reinvested at most once.
-7. **Maturity job idempotency:** `maturity.payout:<invId>` key prevents double payout.
-8. **Daily accruals sum exactly to earnings.** Test: `buildAccrualScheduleKobo` sums to `earningsKobo`.
-9. **Auth:** the cookie carries nothing but a session id. Any tampering = no `Session` row = no user.
-10. **`requireRole` / `requireUser`** are the only ways server code gets a user. Never take `userId` from a form field.
-
----
-
-## 5. Known gotchas
-
-### Test isolation — the recurring one
-
-Tests that touch the DB have been failing repeatedly because `cleanupTestUser` alone isn't enough. The winning pattern in every test file:
+**Recurring gotcha:** `cleanupTestUser` alone isn't always enough. Winning pattern:
 
 ```ts
 beforeEach(async () => {
-  // Inline, ordered: entries → transactions → accounts → wallet → user.
-  await prisma.ledgerEntry.deleteMany({ where: { account: { userId: USER } } });
-  await prisma.ledgerTransaction.deleteMany({
-    where: { entries: { some: { account: { userId: USER } } } },
-  });
-  await prisma.ledgerAccount.deleteMany({ where: { userId: USER } });
-  await prisma.wallet.deleteMany({ where: { userId: USER } });
-  await prisma.user.deleteMany({ where: { id: USER } });
-  // + any domain-specific rows: investment, opportunity, property, earlyExitRequest, etc.
-  // + idempotencyKey for the scope this test uses.
-
+  await cleanupTestUser(USER);
   await ensureTestUser(USER);
+  await prisma.wallet.create({ data: { userId: USER } });
+  await prisma.systemConfig.deleteMany({ where: { key: { in: [...] } } });
+  invalidateXxxCache();
 });
 ```
 
-### `prisma/seed.test.ts` must exclude test-caused prefixes
+Also `afterEach` for config keys.
 
-Currently excludes: `test.`, `maturity.payout:`, `investment.create:`, `investment.reinvest:`, `investment.withdraw:`, `investment.refund:`, `earlyexit.payout:`, `deposit.confirm:`, `withdrawal.`. **Every new money-movement prefix must be added** to this filter, or the seed test will start failing 20 minutes after you commit.
+**`prisma/seed.test.ts`** — excludes test-caused reference prefixes:
+
+```
+test.
+maturity.payout:
+investment.create:
+investment.reinvest:
+investment.withdraw:
+investment.refund:
+earlyexit.payout:
+deposit.confirm:
+withdrawal.
+```
+
+Any new money-movement reference prefix MUST be added to this filter.
+
+**Test idempotency by wallet balance, not return value.**
+
+---
+
+## 5. Invariants you must not break
+
+1. `LedgerEntry.amountKobo` sums to 0 per transaction.
+2. Wallet cached balance = sum of its ledger entries.
+3. Every money write is idempotent.
+4. **REVISED:** `createInvestment` no longer enforces capacity. Row lock still serializes `amountRaisedKobo` increments. Do not re-add the capacity check.
+5. `Investment.totalReturnRate` snapshot: post-creation schedule changes don't alter existing investments.
+6. `reinvestedFromId @unique`: reinvest at most once.
+7. Maturity job idempotency: `maturity.payout:<invId>`.
+8. `withdrawal.request|complete|reject` idempotent.
+9. Rate locks immutable once set.
+10. Provider calls do not appear inside `withIdempotency` wrappers in production — currently they do, but only because manual providers never fail. **When integrating a real gateway, extract the provider call OUT.**
+11. Auth: cookie carries nothing but a session id.
+12. Two roles only: `investor` and `admin`.
+13. **`Property.tier` must be set before listing as opportunity.** `createOpportunityForProperty` errors if null. Admin property creation always sets it.
+
+---
+
+## 6. Known gotchas
+
+### Test isolation
+See §4.
 
 ### Platform ledger accounts need explicit cleanup
+`cleanupTestUser` deletes all entries in any transaction touching the user. Use it.
 
-When tests delete a user's `LedgerAccount` rows, any **platform-side entries** (e.g. `accreted_liability` with `userId = null`) in the same transaction are orphaned. Those orphaned entries make the transaction unbalanced from the seed test's perspective. Fix is to delete **all entries in any transaction that touched the user** (which `cleanupTestUser` now does), or handle it inline in the test's `beforeEach`.
+### Withdrawal fee entry type narrowing
+`completeWithdrawal`'s `entries` needs `const entries: LedgerEntryInput[] = ...`.
 
-### Test idempotency by wallet balance, not return value
-
-`withIdempotency` on a second call with the same key **returns the cached result**. So a test like:
-
-```ts
-const first = await doThing();
-const second = await doThing();
-expect(second.amount).toBe(0);   // ❌ wrong — second === first
-```
-
-must instead assert on the **side effect**:
-
-```ts
-const walletBefore = await getWallet();
-await doThing();
-const walletAfter = await getWallet();
-expect(walletAfter.available).toBe(walletBefore.available);  // ✅
-```
-
-### `next/font/google` flakiness
-
-Occasionally `npm run build` fails with:
-
-```
-Module not found: Can't resolve '@vercel/turbopack-next/internal/font/google/font'
-```
-
-This is a Next 16.3.x + Turbopack bug — usually a stale `.next/cache` or a network blip reaching `fonts.gstatic.com`. Fix: `rm -rf .next && npm run build`. If it keeps failing, replace `next/font/google` with `<link>` tags in `app/layout.tsx` (identical visual output, zero build-time dependency).
-
-### `generateStaticParams` hits Postgres
-
-`app/opportunities/[slug]/page.tsx` has an `async generateStaticParams` that queries the DB. The build will fail if the DB is unreachable. On the VPS at B8, either:
-- ensure `DATABASE_URL` is reachable at build time, or
-- remove `generateStaticParams` and accept dynamic rendering (the route is already `ƒ` dynamic — the static generation isn't strictly needed).
-
-### `prisma migrate dev` vs `prisma migrate deploy`
-
-- **Local / staging:** `npx prisma migrate dev` (interactive, may reset).
-- **VPS / production:** `npx prisma migrate deploy` (non-interactive, applies pending only). **Never** `migrate dev` on the VPS — it can reset or ask questions, which breaks deploy scripts.
+### `prisma migrate dev` vs `migrate deploy`
+Local/staging: `migrate dev`. VPS: `migrate deploy`. Never `migrate dev` on VPS.
 
 ### Prisma 6 vs 7
+Pinned at 6.19.3. Do NOT upgrade until B8, deliberately.
 
-Pinned at 6.19.3. Prisma 7 introduced `prisma.config.ts` and changed `package.json#prisma` deprecation. Do NOT upgrade until B8, and only as a deliberate step.
+### Prisma deprecation warning
+`package.json#prisma` deprecation warning on every Prisma command. Harmless until Prisma 7. Leave it.
 
-### `zod` is v4
+### VSCode stale TS server
+After `prisma generate`, VSCode may show stale errors. `npm run build` passing is authoritative. Fix: `Cmd+Shift+P` → "TypeScript: Restart TS Server". Persistent: `Cmd+Q`, restart.
 
-`lib/auth/actions.ts` uses `z.string().email()`, `z.enum([...])`, `.safeParse()` — all v4-compatible. If adding new schemas, check v4 docs (some v3 patterns changed).
+### generateStaticParams hits Postgres
+`app/opportunities/[slug]/page.tsx` has async `generateStaticParams`. At B8, ensure `DATABASE_URL` reachable at build time, or remove it.
+
+### zod is v4
+v4-compatible patterns in `lib/auth/actions.ts`.
+
+### Fonts
+`next/font/google` removed. Do not reintroduce.
+
+### Pending deposits don't auto-expire
+No cron. Queue shows "Expired" tag based on `expiresAt < now()`. Admin clicks Reject.
+
+### SystemConfig is SQL-only
+Bank account and crypto wallets read from `SystemConfig` but no admin UI to edit. B6 adds `/admin/config`.
+
+### Nigerian states seed is slugified
+`region_lagos` = "Lagos", not "Lagos State". Original seed used "… State" names; a rename brought them into alignment. On a fresh DB with the current `seed.ts`, check that `seed.ts` doesn't re-create "Lagos State" rows alongside the "Lagos" rows from `seed-nigerian-states.sql`. If so, either (a) update `seed.ts` to use the shorter names, or (b) run the `UPDATE` renames before the state seed.
+
+### Image uploads on disk
+`public/uploads/` is git-ignored. On a fresh checkout, the directory doesn't exist until the first upload (created lazily by `savePropertyImage`). On the VPS, ensure the directory is on persistent disk (it will be). If Next.js dev-server doesn't serve newly-written files without a restart (Turbopack `public/` cache), switch to a route handler at `/api/uploads/[...path]`. Hasn't been observed yet.
 
 ---
 
-## 6. Repo map (what lives where)
+## 7. Repo map
 
-```
 app/
-├── layout.tsx                     — no more seedAll(); fonts loaded inline
-├── page.tsx                       — homepage; reads opportunities + properties from DB
-├── login/page.tsx                 — demo buttons gated on ALLOW_DEMO_LOGIN
-├── register/page.tsx              — wraps RegisterWizard
+├── layout.tsx                     — <link> tags (not next/font/google)
+├── page.tsx                       — homepage; Prisma-backed; Hero + How It Works + Featured + Owner CTA
+├── login/page.tsx                 — no owner demo
+├── register/page.tsx
+├── submit-property/page.tsx       — standalone contact form
 ├── opportunities/
-│   ├── page.tsx                   — awaits investmentService.getOpportunities()
-│   └── [slug]/page.tsx            — awaits both opportunities and properties
-├── dashboard/                     — all reads awaited (wallet, investments, transactions)
-├── admin/                         — property queue + review + list-as-opportunity
-├── partner/                       — apply wizard, dashboard, properties
+│   ├── page.tsx                   — fetches states + per-opportunity state id
+│   └── [slug]/page.tsx            — no funding bar
+├── partner/                       — both redirect to /submit-property
+├── dashboard/                     — wallet has PaymentInstructionsCard
+├── admin/
+│   ├── inquiries/page.tsx
+│   ├── deposits/page.tsx
+│   ├── withdrawals/page.tsx
+│   ├── properties/
+│   │   ├── page.tsx               — drafts + pending + approved sections
+│   │   ├── new/page.tsx           — B4.4/B4.5 create form host
+│   │   └── [id]/                  — detail + list-as-opportunity
+│   └── audit-log/
 └── api/jobs/
-    ├── maturity/route.ts          — cron-guarded maturity job
-    └── approaching-maturity/route.ts
 
 components/
-├── marketing/navbar-client.tsx    — accepts SessionUser | null
-├── dashboard/investments-client.tsx — accrual display; "early exit (Coming soon)" button
-├── partner/apply/apply-wizard.tsx — calls submitPropertyOffer server action
-└── onboarding/register-wizard.tsx — password field added
+├── marketing/
+│   ├── hero.tsx                   — 3D orbit
+│   ├── submit-property-form.tsx
+│   ├── opportunity-card.tsx       — no funding bar
+│   └── opportunities-grid.tsx     — State filter (B4.5)
+├── dashboard/
+│   ├── wallet-client.tsx
+│   └── payment-instructions-card.tsx
+├── admin/
+│   ├── admin-shell.tsx            — nav: Overview, Property Review, Add Property, Inquiries, Deposits, Withdrawals, Audit Log
+│   ├── create-property-client.tsx — B4.5 rewrite
+│   ├── create-opportunity-client.tsx — tier panel, no min-investment input
+│   ├── properties-queue-client.tsx
+│   ├── deposits-queue-client.tsx
+│   └── withdrawals-queue-client.tsx
 
 lib/
-├── money.ts                       — naira ↔ kobo, formatting
-├── db.ts                          — PrismaClient singleton
-├── crypto/encrypt.ts              — AES-256-GCM
-├── ledger/
-│   ├── accounts.ts                — ACCOUNT constants, ensureAccount
-│   └── post.ts                    — postLedgerTransaction (the money chokepoint)
-├── audit/log.ts                   — writeAudit, writeAuditInTx
-├── idempotency.ts                 — withIdempotency, IdempotencyInFlight
-├── auth/
-│   ├── session.ts                 — createSessionForUser, getCurrentUser, getCurrentUserFull
-│   ├── password.ts                — argon2
-│   ├── guards.ts                  — requireUser, requireRole, assertOwnership
-│   ├── adapters.ts                — Prisma row → frontend User
-│   └── actions.ts                 — login, register, logout, reset, demo
-├── config/
-│   ├── investment.ts              — schedule, tiers, returns
-│   ├── investment-engine.ts       — earnings math, accrual (naira + kobo), early-exit quote
-│   ├── server-config.ts           — getInvestmentConfig() DB-backed
-│   └── early-exit.ts              — EarlyExitConfig from SystemConfig
+├── money.ts
+├── db.ts
+├── crypto/encrypt.ts
+├── ledger/{accounts,post}.ts
+├── audit/log.ts
+├── idempotency.ts
+├── auth/{session,password,guards,adapters,actions}.ts
+├── config/{investment,investment-engine,server-config,early-exit}.ts
+├── payments/
+│   ├── provider.ts
+│   ├── payment-instructions.ts
+│   ├── withdrawal-fee.ts
+│   └── rate-lock.ts
+├── properties/
+│   └── uploads.ts                 — disk-backed image save
+├── inquiries/{actions,admin-actions}.ts
 ├── services/
-│   ├── wallet-service.ts          — Prisma-backed, wraps postLedgerTransaction
-│   ├── payment-service.ts         — confirmDeposit, initiate*, getPending
-│   ├── withdrawal-service.ts      — Prisma-backed, hold → complete/reject
-│   ├── property-service.ts        — Prisma-backed, frontend adapter
-│   ├── investment-service.ts      — Prisma-backed, all investment flows
-│   ├── early-exit-service.ts      — quote, request, approve, reject
-│   ├── transaction-service.ts     — reads LedgerTransaction, maps to frontend Transaction
-│   └── admin-service.ts           — logAction, getAuditLogs, getDashboardMetrics
-├── jobs/
-│   ├── maturity.ts                — runMaturityJob
-│   └── approaching-maturity.ts    — runApproachingMaturityJob
-├── investments/actions.ts         — create, withdraw, requestEarlyExit
-├── properties/actions.ts          — resubmitProperty
-├── properties/partner-actions.ts  — submitPropertyOffer (client → server action)
-├── admin/actions.ts               — property review, opportunity create, early-exit approve/reject, close-and-refund
-├── wallet/actions.ts              — submitDeposit, submitWithdrawal
-├── settings/actions.ts            — updateProfile, bank, crypto, investmentProfile
-├── watchlist/actions.ts           — toggleWatchlist
-├── partner/actions.ts             — updatePartnerProfile
-└── test-helpers.ts                — ensureTestUser, cleanupTestUser, purgeTestLedger
+│   ├── wallet-service.ts
+│   ├── payment-service.ts
+│   ├── withdrawal-service.ts
+│   ├── property-service.ts
+│   ├── investment-service.ts
+│   ├── early-exit-service.ts
+│   ├── transaction-service.ts
+│   └── admin-service.ts
+├── jobs/{maturity,approaching-maturity}.ts
+├── investments/actions.ts
+├── properties/actions.ts
+├── admin/actions.ts               — includes tier-inheritance in createOpportunityForProperty
+├── admin/property-actions.ts      — createPropertyAction + findOrCreateCity
+├── wallet/actions.ts
+├── settings/actions.ts
+├── watchlist/actions.ts
+└── test-helpers.ts
 
 prisma/
-├── schema.prisma                  — full model, 30 tables
-├── seed.ts                        — dev + reference modes
-├── seed.test.ts                   — invariants
-└── migrations/                    — 3 migrations applied
+├── schema.prisma                  — 31 tables (Property.tier added B4.5)
+├── seed.ts
+├── seed.test.ts
+├── sql/seed-nigerian-states.sql   — 36 states + FCT, safe to re-run
+└── migrations/
 
-proxy.ts                           — Next 16 middleware (renamed)
-vitest.config.ts                   — sequential file execution
-```
+proxy.ts                           — PROTECTED_PREFIXES = ["/dashboard", "/admin"]
 
 ---
 
-## 7. What's next (B4 onwards)
+## 8. What's next
 
-### B4 — Payments (deposit queue + withdrawal queue)
+### Immediate — B4.6 Property edit page
 
-The admin needs to actually approve pending deposits and process withdrawals. Today:
-- `paymentService.confirmDeposit` is real, idempotent, ledger-backed.
-- `paymentService.getPending` returns pending deposits.
-- **No admin UI for the deposit queue.**
-- `withdrawalService.requestWithdrawal` / `completeWithdrawal` / `rejectWithdrawal` are real, hold-based, idempotent.
-- **No admin UI for the withdrawal queue.**
+Create `/admin/properties/[id]/edit` that reuses `create-property-client.tsx`'s form pre-filled. Add:
 
-To build:
-1. `/admin/deposits` — list pending deposits, "Confirm" button (calls `confirmDeposit`), "Reject" button.
-2. `/admin/withdrawals` — list pending withdrawals, "Complete" / "Reject" buttons.
-3. Bank adapter interface (stub) — `PaymentProvider` with `manual` implementation. No real gateway yet.
-4. Crypto adapter interface (stub) — `FxRate` table for locked rates, `CryptoAsset` enum. No real provider yet.
-5. Rate lock: when a crypto deposit is created, capture `FxRate` at that moment into `Deposit.lockedRate`.
-6. Rate lock: same for withdrawals.
-7. Tests: admin queue actions are idempotent; rate locks are captured at creation, immutable after.
+- `updatePropertyAction(id, formData)` in `lib/admin/property-actions.ts` — mirrors `createPropertyAction` but calls `propertyService.updateProperty` + updates tier + re-runs image save if new files provided (and doesn't delete existing images unless explicitly toggled).
+- Image management: show existing images with a remove button (calls a `removePropertyImage(imageId)` action) + an "add more" file input.
+- Route from `app/admin/properties/[id]/page.tsx` — an "Edit" button.
 
 ### B5 — Identity + comms
 
-- `/forgot-password`, `/reset-password`, `/verify-email`, KYC upload.
-- `requestPasswordReset` action exists. Pages don't.
-- `EmailOutbox` table exists; `notify()` writes to it. No email provider sending yet.
-- `lib/email/send.ts` — adapter for Resend / Postmark / whatever. Sends from `EmailOutbox` on a cron.
-- `Consent` table exists; `Investor` / `Partner` signup should record T&C acceptance.
-- Tests: reset flow, verify flow, consent recorded.
+- `/forgot-password`, `/reset-password`, `/verify-email`. Actions exist; pages don't.
+- `lib/email/send.ts` — Resend / Postmark. Sends from `EmailOutbox` on cron.
+- KYC upload flow (`kycStatus` exists on `User`, no UI).
+- Consent capture (`Consent` model exists, unused).
 
 ### B6 — Admin completion
 
-- `/admin/deposits`, `/admin/withdrawals` (from B4)
-- `/admin/early-exits` (early exit queue — service exists)
-- `/admin/kyc` — KYC review queue
-- `/admin/users` — user list, status changes
-- `/admin/config` — ReturnScheduleEntry, PropertyClass, SystemConfig admin edit screens
-- `/admin/reconciliation` — daily reconciliation report (money in, money out, accrued liability, balances, per opportunity)
-- Maker–checker: threshold-gated second-approval action.
+- `/admin/config` — SystemConfig editor. **Critical because bank account is SQL-only.**
+- `/admin/users` — list, status changes.
+- `/admin/kyc`.
+- `/admin/early-exits`.
+- `/admin/reconciliation` — daily report.
+- Maker–checker on withdrawals above threshold. `Withdrawal.secondApproverAdminId` column exists.
 
-### B7 — Frontend corrections (from section 9 of original doc)
+### B7 — Frontend corrections
 
-- Replace hardcoded homepage numbers ("8+ investors", "18%") with real aggregates.
-- Replace "Demo", "illustrative", "prototype" copy with business-supplied copy.
-- `/partner/apply` becomes sell-or-lease (drop `requestedFundingAmount`, `expectedTermMonths` — they're still in the form).
-- Real image upload to R2 with presigned URLs (currently `setPropertyImages` accepts URL strings).
-- Delete `/brand-preview`.
-- Dark-mode toggle (currently none).
+- R2 image upload (or stay on disk — decide).
+- Real homepage aggregates.
+- Dark-mode toggle.
 - Mobile pass.
-- Remove `termMonths` / `illustrativeReturnRate` from frontend Opportunity type (adapter fakes them today).
+- Remove `termMonths` / `illustrativeReturnRate` from frontend `Opportunity` type (adapter fakes them).
 
 ### B8 — Hardening + VPS deploy
 
-- `npx prisma migrate deploy` on VPS (not `migrate dev`).
+- `npx prisma migrate deploy` on VPS.
 - Postgres on VPS + nightly `pg_dump` to R2.
-- Caddy or Nginx + Let's Encrypt TLS.
-- systemd unit for the Next app (`node .next/standalone/server.js` or `next start`).
-- systemd timer or Vercel Cron for `/api/jobs/*` (hourly).
-- `npm audit` triage (currently 28 vulnerabilities — don't `--force`).
-- `ENCRYPTION_KEY`, `JOB_SECRET`, `ADMIN_*`, `APP_URL` set in prod env.
-- Consider moving `next/font/google` to `<link>` tags (already a risk — see gotchas).
+- Caddy or Nginx + Let's Encrypt.
+- systemd unit for Next app.
+- Cron for `/api/jobs/*`.
+- `npm audit` triage.
+- Set `ENCRYPTION_KEY`, `JOB_SECRET`, `ADMIN_*`, `APP_URL`.
+
+### Eventual cleanup migration
+
+Drop:
+- `Role.property_owner` enum value
+- `PartnerProfile` model
+- `OpportunityStatus.almost_funded`, `funded` enum values
+- `Opportunity.targetAmountKobo`, `amountRaisedKobo` columns
+- `Property.ownerId` column (or keep as nullable reference — decide)
+
+Deliberate: leave until code stops reading them entirely.
 
 ---
 
-## 8. First actions for the new chat
+## 9. First actions for the new chat/agent
 
-1. `git log --oneline -5` and `git tag` to confirm state is at `b3.3-green` (`c1b9edb`).
-2. `npm test && npm run build` to confirm current gate is green.
-3. Ask the user which chunk to start (B4 recommended).
-4. **Before writing B4, read these files fresh** (don't rely on this handover's summaries):
-   - `lib/services/payment-service.ts`
-   - `lib/services/withdrawal-service.ts`
-   - `lib/services/wallet-service.ts`
-   - `lib/admin/actions.ts`
-   - `lib/wallet/actions.ts`
-   - `app/dashboard/wallet/page.tsx`
-   - `app/admin/properties/page.tsx` (as a template for the new admin queue pages)
-5. Follow the gate-then-commit-then-tag rhythm. Do not commit unless both `npm test` and `npm run build` are green.
+1. `git log --oneline -10` and `git tag` — confirm at `b4.5-green` (`9c39332`).
+2. `npm test && npm run build` — confirm 69/69, 37 routes.
+3. Read §3 before assuming the original spec applies.
+4. Read these fresh before building B4.6:
+   - `lib/admin/property-actions.ts`
+   - `lib/services/property-service.ts` (esp. `updateProperty`, `setPropertyImages`)
+   - `components/admin/create-property-client.tsx`
+   - `app/admin/properties/[id]/page.tsx` (the detail page)
+   - `prisma/schema.prisma` (Property, PropertyImage)
+5. Confirm B4.6 (edit page) or jump to B5/B6.
 
-The document "MyShortlet — Backend Build Handover Prompt" is the source of truth for scope. This file is the source of truth for what's been implemented and the decisions made along the way.
+Follow gate-then-commit-then-tag. Do not commit unless both `npm test` and `npm run build` are green.
 
-Good luck.
+---
+
+## 10. Useful commands
+
+```bash
+# Gate
+npm test && npm run build
+
+# DB
+docker exec -it myshortlet-pg psql -U myshortlet -d myshortlet
+
+# State seed (safe to re-run)
+docker exec -i myshortlet-pg psql -U myshortlet -d myshortlet < prisma/sql/seed-nigerian-states.sql
+
+# Config edit
+docker exec -i myshortlet-pg psql -U myshortlet -d myshortlet <<'SQL'
+UPDATE "SystemConfig" SET value = '{"bankName":"Zenith Bank","accountNumber":"1012345678","accountName":"MyShortlet Ltd"}'::jsonb, "updatedAt" = now() WHERE key = 'payments.bankAccount';
+SQL
+
+# Prisma
+npx prisma migrate dev --name <name>   # dev only
+npx prisma generate
+npx prisma migrate deploy               # VPS
+npx prisma studio
+
+# Tag + push
+git tag <name>
+git push origin main --tags
 ```
 
 ---
 
-## After you save + commit + start the new chat
+The original "MyShortlet — Backend Build Handover Prompt" remains the source of truth for B5 through B8 scope. This file is the source of truth for what's been built, the decisions made, and the state as of `b4.5-green`.
 
-You'll need to send one more thing to the new chat: the exact prompt I put above (read the file, confirm state, start B4). That's it. The new chat can then fetch everything else from the repo.
-
-Two last things worth saying:
-
-**A note on the context budget.** Even with the handover, the new chat will need to fetch several files fresh to write B4 confidently — `payment-service.ts`, `withdrawal-service.ts`, `admin/actions.ts`, `wallet/actions.ts`, `dashboard/wallet/page.tsx`. That's 5 file reads at the start. After that it can go 2–3 chunks before context starts to get tight again. Same rhythm: tag, hand off, fresh chat.
-
-**A note on what you've built.** In one day, you've gone from a fully-mocked Next.js prototype to a working investment platform with a real double-entry ledger, real auth, real wallets, real transactions, real maturity jobs, real early-exit infrastructure. That's not nothing — that's several weeks of work condensed into the gate-and-tag rhythm. The build works. The tests pass. The invariants hold. When you look back at this in six months, `b3.3-green` will be the point where "demo" stopped being the right word for it.
+Good luck.
+````
