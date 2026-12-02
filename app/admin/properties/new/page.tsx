@@ -8,29 +8,38 @@ export default async function NewPropertyPage() {
   const user = await getCurrentUser();
   if (!user || user.role !== "admin") redirect("/login");
 
-  const countries = await prisma.country.findMany({
-    orderBy: { name: "asc" },
+  const nigeria = await prisma.country.findUnique({
+    where: { code: "NG" },
     include: {
-      regions: {
-        orderBy: { name: "asc" },
-        include: { cities: { orderBy: { name: "asc" } } },
-      },
+      regions: { orderBy: { name: "asc" } },
     },
   });
 
-  const locations = countries.map((c) => ({
-    id: c.id,
-    name: c.name,
-    regions: c.regions.map((r) => ({
-      id: r.id,
-      name: r.name,
-      cities: r.cities.map((city) => ({ id: city.id, name: city.name })),
-    })),
-  }));
+  if (!nigeria) {
+    // Fail loudly: no Nigeria country row means the seed didn't run.
+    throw new Error(
+      "Nigeria country row not found. Run `npx prisma db seed` first."
+    );
+  }
+
+  const tiers = await prisma.propertyClass.findMany({
+    where: { active: true },
+    orderBy: { sortOrder: "asc" },
+  });
 
   return (
     <Suspense fallback={null}>
-      <CreatePropertyClient locations={locations} />
+      <CreatePropertyClient
+        countryId={nigeria.id}
+        states={nigeria.regions.map((r) => ({ id: r.id, name: r.name }))}
+        tiers={tiers.map((t) => ({
+          tier: t.tier,
+          name: t.name,
+          tagline: t.tagline,
+          minInvestmentKobo: t.minInvestmentKobo.toString(),
+          presetAmountsKobo: t.presetAmountsKobo.map((k) => k.toString()),
+        }))}
+      />
     </Suspense>
   );
 }

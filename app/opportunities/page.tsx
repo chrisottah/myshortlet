@@ -1,9 +1,9 @@
-// app/opportunities/page.tsx
 import { Navbar } from "@/components/marketing/navbar";
 import { Footer } from "@/components/marketing/footer";
 import { OpportunitiesGrid } from "@/components/marketing/opportunities-grid";
 import { investmentService } from "@/lib/services/investment-service";
 import { propertyService } from "@/lib/services/property-service";
+import { prisma } from "@/lib/db";
 import { INVESTMENT_CONFIG } from "@/lib/config/investment";
 import { getPropertyCover } from "@/lib/property-images";
 
@@ -17,14 +17,27 @@ export const metadata = {
 export default async function OpportunitiesPage() {
   const opportunities = await investmentService.getOpportunities();
 
-  // Batch-fetch every property involved, once.
-  const propertyIds = Array.from(new Set(opportunities.map((o) => o.propertyId)));
-  const properties = await Promise.all(propertyIds.map((id) => propertyService.getById(id)));
-  const propertyById = new Map(properties.filter(Boolean).map((p) => [p!.id, p!]));
+  const propertyIds = Array.from(
+    new Set(opportunities.map((o) => o.propertyId))
+  );
+  const [properties, states] = await Promise.all([
+    Promise.all(propertyIds.map((id) => propertyService.getById(id))),
+    prisma.region.findMany({
+      where: { country: { code: "NG" } },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
+    }),
+  ]);
+  const propertyById = new Map(
+    properties.filter(Boolean).map((p) => [p!.id, p!])
+  );
 
   const coverImages: Record<string, string> = {};
+  const stateByOpportunityId: Record<string, string> = {};
   for (const opp of opportunities) {
-    coverImages[opp.id] = getPropertyCover(propertyById.get(opp.propertyId), opp.id);
+    const property = propertyById.get(opp.propertyId);
+    coverImages[opp.id] = getPropertyCover(property, opp.id);
+    if (property) stateByOpportunityId[opp.id] = property.location.regionId;
   }
 
   return (
@@ -41,7 +54,12 @@ export default async function OpportunitiesPage() {
           </p>
         </div>
 
-        <OpportunitiesGrid opportunities={opportunities} coverImages={coverImages} />
+        <OpportunitiesGrid
+          opportunities={opportunities}
+          coverImages={coverImages}
+          stateByOpportunityId={stateByOpportunityId}
+          availableStates={states}
+        />
       </main>
       <Footer />
     </>

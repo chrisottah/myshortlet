@@ -6,6 +6,7 @@ import { propertyService } from "@/lib/services/property-service";
 import { adminService } from "@/lib/services/admin-service";
 import { investmentService } from "@/lib/services/investment-service";
 import type { AdminUser } from "@/lib/types";
+import { prisma } from "@/lib/db";
 
 async function requireAdmin(): Promise<AdminUser> {
   const user = await getCurrentUser();
@@ -124,7 +125,10 @@ export async function rejectProperty(propertyId: string, formData: FormData) {
   redirect(`/admin/properties?success=Property%20rejected`);
 }
 
-export async function createOpportunityForProperty(propertyId: string, formData: FormData) {
+export async function createOpportunityForProperty(
+  propertyId: string,
+  formData: FormData
+) {
   const admin = await requireAdmin();
 
   const property = await propertyService.getById(propertyId);
@@ -135,28 +139,37 @@ export async function createOpportunityForProperty(propertyId: string, formData:
     redirect(`/admin/properties?error=Property%20must%20be%20approved%20first`);
   }
 
+  // Tier is inherited from the property, not set here.
+  const dbProperty = await prisma.property.findUniqueOrThrow({
+    where: { id: propertyId },
+    select: { tier: true },
+  });
+  if (!dbProperty.tier) {
+    redirect(
+      `/admin/properties/${propertyId}/list?error=Property%20has%20no%20tier.%20Set%20it%20via%20Add%20Property%20or%20edit%20the%20property%20first.`
+    );
+  }
+  const propertyClass = await prisma.propertyClass.findUniqueOrThrow({
+    where: { tier: dbProperty.tier },
+  });
+
   const title = String(formData.get("title") ?? "").trim();
   const summary = String(formData.get("summary") ?? "").trim();
-  const minInvestment = Number(formData.get("minInvestment"));
   const maxInvestmentRaw = formData.get("maxInvestment");
-  const maxInvestment = maxInvestmentRaw ? Number(maxInvestmentRaw) : undefined;
-  const targetAmountRaw = formData.get("targetAmount");
-  const targetAmount =
-    targetAmountRaw && String(targetAmountRaw).trim() !== ""
-      ? Number(targetAmountRaw)
-      : undefined;
+  const maxInvestment = maxInvestmentRaw
+    ? Number(maxInvestmentRaw)
+    : undefined;
   const openDate = String(formData.get("openDate") ?? "");
   const closeDate = String(formData.get("closeDate") ?? "");
 
-  if (
-    !title ||
-    !summary ||
-    !openDate ||
-    !closeDate ||
-    [minInvestment, targetAmount].some((n) => Number.isNaN(n))
-  ) {
-    redirect(`/admin/properties/${propertyId}/list?error=Please%20fill%20in%20all%20fields`);
+  if (!title || !summary || !openDate || !closeDate) {
+    redirect(
+      `/admin/properties/${propertyId}/list?error=Please%20fill%20in%20all%20fields`
+    );
   }
+
+  // Min investment comes from the property's tier, not from the form.
+  const minInvestment = Number(propertyClass.minInvestmentKobo) / 100;
 
   try {
     const opportunity = await investmentService.createOpportunity({
@@ -165,7 +178,6 @@ export async function createOpportunityForProperty(propertyId: string, formData:
       summary,
       minInvestment,
       maxInvestment,
-      targetAmount,
       openDate: new Date(openDate).toISOString(),
       closeDate: new Date(closeDate).toISOString(),
     });
@@ -178,10 +190,16 @@ export async function createOpportunityForProperty(propertyId: string, formData:
       action: "opportunity.created",
       targetType: "property",
       targetId: propertyId,
-      metadata: { opportunityId: opportunity.id, targetAmount },
+      metadata: {
+        opportunityId: opportunity.id,
+        tier: dbProperty.tier,
+        minInvestment,
+      },
     });
   } catch {
-    redirect(`/admin/properties/${propertyId}/list?error=Could%20not%20create%20opportunity`);
+    redirect(
+      `/admin/properties/${propertyId}/list?error=Could%20not%20create%20opportunity`
+    );
   }
 
   redirect(`/admin/properties?success=Opportunity%20listed`);

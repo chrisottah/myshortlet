@@ -1,19 +1,22 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, XCircle } from "lucide-react";
 import { createPropertyAction } from "@/lib/admin/property-actions";
 
-interface LocationTree {
+interface StateOption {
   id: string;
   name: string;
-  regions: {
-    id: string;
-    name: string;
-    cities: { id: string; name: string }[];
-  }[];
+}
+
+interface TierOption {
+  tier: "starter" | "standard" | "select" | "premier";
+  name: string;
+  tagline: string | null;
+  minInvestmentKobo: string;
+  presetAmountsKobo: string[];
 }
 
 const PROPERTY_TYPES = [
@@ -30,6 +33,10 @@ const PROPERTY_TYPES = [
 const field =
   "mt-1 w-full rounded-card border border-charcoal/20 px-3 py-2 text-sm";
 
+function nairaFromKobo(kobo: string): string {
+  return (Number(BigInt(kobo)) / 100).toLocaleString("en-NG");
+}
+
 function Banner() {
   const params = useSearchParams();
   const error = params.get("error");
@@ -42,33 +49,16 @@ function Banner() {
   );
 }
 
-export function CreatePropertyClient({ locations }: { locations: LocationTree[] }) {
-  const [countryId, setCountryId] = useState(locations[0]?.id ?? "");
-  const country = useMemo(
-    () => locations.find((l) => l.id === countryId),
-    [locations, countryId]
-  );
-  const [regionId, setRegionId] = useState(country?.regions[0]?.id ?? "");
-  const region = useMemo(
-    () => country?.regions.find((r) => r.id === regionId),
-    [country, regionId]
-  );
-  const [cityId, setCityId] = useState(region?.cities[0]?.id ?? "");
+export function CreatePropertyClient({
+  countryId,
+  states,
+  tiers,
+}: {
+  countryId: string;
+  states: StateOption[];
+  tiers: TierOption[];
+}) {
   const [imageCount, setImageCount] = useState(0);
-
-  function onCountryChange(id: string) {
-    setCountryId(id);
-    const nextCountry = locations.find((l) => l.id === id);
-    const firstRegion = nextCountry?.regions[0];
-    setRegionId(firstRegion?.id ?? "");
-    setCityId(firstRegion?.cities[0]?.id ?? "");
-  }
-
-  function onRegionChange(id: string) {
-    setRegionId(id);
-    const nextRegion = country?.regions.find((r) => r.id === id);
-    setCityId(nextRegion?.cities[0]?.id ?? "");
-  }
 
   function onImagesChange(e: React.ChangeEvent<HTMLInputElement>) {
     setImageCount(e.currentTarget.files?.length ?? 0);
@@ -97,9 +87,11 @@ export function CreatePropertyClient({ locations }: { locations: LocationTree[] 
 
       <form
         action={createPropertyAction}
-        encType="multipart/form-data"
         className="rounded-card border border-charcoal/10 bg-white p-6 space-y-4"
       >
+        {/* Country is fixed — Nigeria only for now */}
+        <input type="hidden" name="countryId" value={countryId} />
+
         <div>
           <label className="text-sm font-medium text-charcoal">Title</label>
           <input name="title" required className={field} />
@@ -129,55 +121,61 @@ export function CreatePropertyClient({ locations }: { locations: LocationTree[] 
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="text-sm font-medium text-charcoal">Country</label>
-            <select
-              name="countryId"
-              value={countryId}
-              onChange={(e) => onCountryChange(e.target.value)}
-              required
-              className={field}
-            >
-              {locations.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            <div className="mt-1 w-full rounded-card border border-charcoal/10 bg-ivory-muted px-3 py-2 text-sm text-charcoal/60">
+              Nigeria
+            </div>
           </div>
           <div>
-            <label className="text-sm font-medium text-charcoal">Region</label>
-            <select
-              name="regionId"
-              value={regionId}
-              onChange={(e) => onRegionChange(e.target.value)}
-              required
-              className={field}
-            >
-              {country?.regions.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
+            <label className="text-sm font-medium text-charcoal">State</label>
+            <select name="regionId" required className={field}>
+              {states.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
                 </option>
               ))}
             </select>
           </div>
-          <div>
-            <label className="text-sm font-medium text-charcoal">City</label>
-            <select
-              name="cityId"
-              value={cityId}
-              onChange={(e) => setCityId(e.target.value)}
-              required
-              className={field}
-            >
-              {region?.cities.map((city) => (
-                <option key={city.id} value={city.id}>
-                  {city.name}
-                </option>
-              ))}
-            </select>
-          </div>
+        </div>
+
+        <div>
+          <label className="text-sm font-medium text-charcoal">
+            City / Area
+          </label>
+          <input
+            name="areaLabel"
+            required
+            placeholder="e.g. Wuse II, Lekki Phase 1, GRA"
+            className={field}
+          />
+          <p className="mt-1 text-xs text-charcoal/50">
+            Type the area freely. If it matches an existing area under this
+            state, it&apos;s reused; otherwise a new one is created.
+          </p>
+        </div>
+
+        <div>
+          <label className="text-sm font-medium text-charcoal">
+            Investment tier
+          </label>
+          <select name="tier" required className={field}>
+            {tiers.map((t) => (
+              <option key={t.tier} value={t.tier}>
+                {t.name} — from ₦{nairaFromKobo(t.minInvestmentKobo)}
+                {t.presetAmountsKobo.length > 0
+                  ? ` (presets: ${t.presetAmountsKobo
+                      .map((k) => `₦${nairaFromKobo(k)}`)
+                      .join(", ")})`
+                  : ""}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-charcoal/50">
+            Determines the minimum investment and preset amount buttons for
+            investors.
+          </p>
         </div>
 
         <div className="grid grid-cols-3 gap-4">

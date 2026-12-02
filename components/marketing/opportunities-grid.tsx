@@ -1,4 +1,3 @@
-// components/marketing/opportunities-grid.tsx
 "use client";
 
 import { useMemo, useState } from "react";
@@ -12,7 +11,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { INVESTMENT_CONFIG, getTierForMinInvestment, type TierId } from "@/lib/config/investment";
+import {
+  INVESTMENT_CONFIG,
+  getTierForMinInvestment,
+  type TierId,
+} from "@/lib/config/investment";
 import { cn } from "@/lib/utils";
 
 type SortOption = "newest" | "amount_asc" | "amount_desc";
@@ -32,12 +35,17 @@ const SORT_OPTIONS: { label: string; value: SortOption }[] = [
 export function OpportunitiesGrid({
   opportunities,
   coverImages = {},
+  stateByOpportunityId = {},
+  availableStates = [],
 }: {
   opportunities: InvestmentOpportunity[];
   coverImages?: Record<string, string>;
+  stateByOpportunityId?: Record<string, string>;
+  availableStates?: { id: string; name: string }[];
 }) {
   const [tab, setTab] = useState<TierId | "all">("all");
   const [status, setStatus] = useState<string>("all");
+  const [state, setState] = useState<string>("all");
   const [sort, setSort] = useState<SortOption>("newest");
 
   const filtered = useMemo(() => {
@@ -46,8 +54,15 @@ export function OpportunitiesGrid({
     if (status !== "all") {
       results = results.filter((o) => o.status === status);
     }
+    if (state !== "all") {
+      results = results.filter(
+        (o) => stateByOpportunityId[o.id] === state
+      );
+    }
     if (tab !== "all") {
-      results = results.filter((o) => getTierForMinInvestment(o.minInvestment).id === tab);
+      results = results.filter(
+        (o) => getTierForMinInvestment(o.minInvestment).id === tab
+      );
     }
 
     switch (sort) {
@@ -65,16 +80,22 @@ export function OpportunitiesGrid({
     }
 
     return results;
-  }, [opportunities, tab, status, sort]);
+  }, [opportunities, tab, status, state, sort, stateByOpportunityId]);
 
   const resetFilters = () => {
     setTab("all");
     setStatus("all");
+    setState("all");
     setSort("newest");
   };
 
   const tierCount = (id: TierId) =>
-    opportunities.filter((o) => getTierForMinInvestment(o.minInvestment).id === id).length;
+    opportunities.filter(
+      (o) => getTierForMinInvestment(o.minInvestment).id === id
+    ).length;
+
+  const filtersActive =
+    tab !== "all" || status !== "all" || state !== "all" || sort !== "newest";
 
   return (
     <div className="mt-8">
@@ -91,7 +112,9 @@ export function OpportunitiesGrid({
           )}
         >
           <p className="text-sm font-semibold text-charcoal">All</p>
-          <p className="text-xs text-charcoal/50">{opportunities.length} opportunities</p>
+          <p className="text-xs text-charcoal/50">
+            {opportunities.length} opportunities
+          </p>
         </button>
         {INVESTMENT_CONFIG.tiers.map((t) => (
           <button
@@ -115,6 +138,20 @@ export function OpportunitiesGrid({
 
       {/* Filters */}
       <div className="mt-4 flex flex-wrap items-center gap-3 rounded-card border border-charcoal/10 bg-ivory-muted p-4">
+        <Select value={state} onValueChange={(v) => setState(v ?? "all")}>
+          <SelectTrigger className="w-44 bg-white">
+            <SelectValue placeholder="State" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All States</SelectItem>
+            {availableStates.map((s) => (
+              <SelectItem key={s.id} value={s.id}>
+                {s.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
         <Select value={status} onValueChange={(v) => setStatus(v ?? "all")}>
           <SelectTrigger className="w-40 bg-white">
             <SelectValue placeholder="Status" />
@@ -128,7 +165,10 @@ export function OpportunitiesGrid({
           </SelectContent>
         </Select>
 
-        <Select value={sort} onValueChange={(v) => setSort((v ?? "newest") as SortOption)}>
+        <Select
+          value={sort}
+          onValueChange={(v) => setSort((v ?? "newest") as SortOption)}
+        >
           <SelectTrigger className="w-55 bg-white">
             <SelectValue placeholder="Sort by" />
           </SelectTrigger>
@@ -141,7 +181,7 @@ export function OpportunitiesGrid({
           </SelectContent>
         </Select>
 
-        {(tab !== "all" || status !== "all" || sort !== "newest") && (
+        {filtersActive && (
           <Button variant="outline" size="sm" onClick={resetFilters}>
             Reset
           </Button>
@@ -161,7 +201,12 @@ export function OpportunitiesGrid({
           <p className="mt-1 text-sm text-charcoal/50">
             Try adjusting or resetting your filters.
           </p>
-          <Button variant="outline" size="sm" className="mt-4" onClick={resetFilters}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-4"
+            onClick={resetFilters}
+          >
             Reset Filters
           </Button>
         </div>
@@ -176,7 +221,9 @@ export function OpportunitiesGrid({
               <section key={t.id}>
                 <div className="flex flex-wrap items-end justify-between gap-2">
                   <div>
-                    <h2 className="font-display text-2xl font-bold text-charcoal">{t.name}</h2>
+                    <h2 className="font-display text-2xl font-bold text-charcoal">
+                      {t.name}
+                    </h2>
                     <p className="text-sm text-charcoal/60">{t.tagline}</p>
                   </div>
                   <p className="text-sm font-medium text-charcoal/60">
@@ -199,7 +246,11 @@ export function OpportunitiesGrid({
       ) : (
         <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((opp) => (
-            <OpportunityCard key={opp.id} opportunity={opp} coverImage={coverImages[opp.id]} />
+            <OpportunityCard
+              key={opp.id}
+              opportunity={opp}
+              coverImage={coverImages[opp.id]}
+            />
           ))}
         </div>
       )}

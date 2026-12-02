@@ -460,6 +460,7 @@ model Property {
   maxGuests                  Int
   amenities                  String[]
   status                     PropertyStatus     @default(draft)
+  tier                       Tier?              // set at admin creation; opportunity inherits it
 
   offerType                  OfferType?
   askingPriceKobo            BigInt?
