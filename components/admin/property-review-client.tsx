@@ -49,11 +49,19 @@ export function AdminPropertyReviewClient({ property }: { property: Property }) 
         <Banner />
       </Suspense>
 
-      <div>
-        <h1 className="font-display text-2xl text-charcoal">{property.title}</h1>
-        <p className="text-charcoal/50 text-sm mt-1">
-          {property.location.regionId}, {property.location.countryId} · Submitted {formatDate(property.createdAt)}
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl text-charcoal">{property.title}</h1>
+          <p className="text-charcoal/50 text-sm mt-1">
+            {property.location.regionId}, {property.location.countryId} · Submitted {formatDate(property.createdAt)}
+          </p>
+        </div>
+        <Link
+          href={`/admin/properties/${property.id}/edit`}
+          className="rounded-card border border-charcoal/20 bg-white px-3 py-1.5 text-sm font-medium text-charcoal hover:bg-charcoal/5"
+        >
+          Edit
+        </Link>
       </div>
 
       <div className="rounded-card border border-charcoal/10 bg-white p-6 space-y-4">

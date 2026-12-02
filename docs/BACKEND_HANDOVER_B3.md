@@ -13,11 +13,11 @@ Save this as the new handover, replacing the previous version. Commit + push.
 ````markdown
 # MyShortlet Backend — Handover at b4.5-green
 
-**Status:** B0 through B4.5 complete. B4 payments layer + admin property creation + state/tier/filter additions landed.
-**Date:** 2 December 2026
-**Tags on `origin/main`:** `b2-green`, `b3.1-green`, `b3.2-green`, `b3.3-green`, `b3.3-handover`, `b4.1-green`, `b4.1-frontend-green`, `b4.2-green`, `b4.3-green`, `b4.4-green`, `b4.5-green`
+**Status:** B0 through B4.6 complete. B4 payments layer + admin property creation + property edit + state/tier/filter additions landed.
+**Date:** 3 December 2026
+**Tags on `origin/main`:** `b2-green`, `b3.1-green`, `b3.2-green`, `b3.3-green`, `b3.3-handover`, `b4.1-green`, `b4.1-frontend-green`, `b4.2-green`, `b4.3-green`, `b4.4-green`, `b4.5-green`, `b4.6-green`
 **Latest commit at handover:** `9c39332` (B4.5)
-**Gate:** 69/69 tests, clean build, 37 routes.
+**Gate:** 71/71 tests, clean build, 38 routes.
 
 Read the original handover document first (`MyShortlet — Backend Build Handover Prompt`). It is the spec. Read this file second; it records the decisions made during the build, including the changes to the spec that happened during B4.
 
@@ -40,7 +40,8 @@ Read the original handover document first (`MyShortlet — Backend Build Handove
 | B4.3 — Admin deposit and withdrawal queues | Done | `b4.3-green` |
 | B4.4 — Admin property creation with disk image upload (draft-first) | Done | `b4.4-green` |
 | B4.5 — Property tier, state filter, free-text city/area, 37 Nigerian states, encType fix | Done | `b4.5-green` |
-| **Next — B4.6 Property edit page** (see §3.6) | | |
+| B4.6 — Property edit page with per-image removal | Done | `b4.6-green` |
+| **Next — B5 Identity + comms, or B6 admin config editor** (see §8) | | |
 | B5 — Identity + comms (KYC, email pages, password reset, consents) | | |
 | B6 — Admin completion (config editor, users, KYC, early-exits, maker–checker) | | |
 | B7 — Frontend corrections (R2 upload, real aggregates, mobile, dark mode) | | |
@@ -150,6 +151,30 @@ Added at B4.5:
 - **encType bug fixed** — Next 16 React 19 forms with server actions auto-set `multipart/form-data`. Manual `encType` was deleted from `create-property-client.tsx`.
 
 **B4.6 (next):** there is still no property **edit** page. If you mistype a title, wrong tier, or want to swap images, you must do it in psql. Adding an edit page at `/admin/properties/[id]/edit` that reuses the create form (pre-filled, with image add/remove) is the natural next chunk.
+
+### 3.7 — Property edit page (B4.6)
+
+Admin-created properties were previously immutable from the UI. B4.6 adds `/admin/properties/[id]/edit`.
+
+**What it does:**
+- Reuses `create-property-client.tsx` in `mode="edit"` with `initial` + `existingImages` props. Same form, pre-filled. Create and edit share one component.
+- Field edits: title, description, type, state, city/area, tier, address, bedrooms/bathrooms/maxGuests, amenities, financials.
+- Image management: existing images displayed with a per-image × to queue removal (client-side, applied on save). New files added via the picker. Total cap enforced at 10.
+- `updatePropertyAction` re-passes surviving existing images + newly-uploaded to `setPropertyImages` (which does delete-and-recreate). Positions are rebuilt from 0, so removals renumber — order preserved among survivors.
+- `removedImageIds` travels via hidden inputs. Server reads them, filters them out of `existing.images`, and passes the survivors plus any new files.
+- Edit button lives in the header of `property-review-client.tsx` (next to the title, not with the approve/reject buttons — different category of action).
+
+**Tier change semantics:**
+- Editing a property's tier affects **future opportunities only**. Existing opportunities keep their original `minInvestment`, which was snapshotted from `PropertyClass.minInvestmentKobo` at listing time.
+
+**Image ids and `Property` type:**
+- The frontend `Property` type collapses images to `string[]` (URLs only). The edit page fetches raw `PropertyImage` rows directly from `prisma` to get ids — the adapter stays untouched. This is a deliberate choice: exposing `PropertyImage` shape to the frontend type would ripple into every consumer.
+- On create-path, `existingImages` is empty and the component behaves identically to before.
+
+**What's still not editable:**
+- No image drag-to-reorder. Order = upload order + removal order.
+- No delete-property action. If a property is created wrongly, psql `DELETE` is the fix. Not urgent.
+- No "publish" from edit — use the queue.
 
 ---
 
@@ -336,11 +361,14 @@ Any new money-movement reference prefix MUST be added to this filter.
 11. Auth: cookie carries nothing but a session id.
 12. Two roles only: `investor` and `admin`.
 13. **`Property.tier` must be set before listing as opportunity.** `createOpportunityForProperty` errors if null. Admin property creation always sets it.
+14. **`Property.tier` is optional but must be set before listing as opportunity.** Admin property creation always sets it; the edit page can change it. `createOpportunityForProperty` redirects with an error if tier is null.
 
 ---
 
 ## 6. Known gotchas
+### Property images: ids vs URLs
 
+The frontend `Property` type exposes `images: string[]` (URLs). To manage individual image removals on the edit page, raw `PropertyImage` rows are fetched directly from `prisma`. Do not "fix" this by extending `Property` — it would ripple through every card, gallery, and the opportunity detail page. Keep the adapter clean; get ids where you need them.
 ### Test isolation
 See §4.
 
@@ -405,7 +433,10 @@ app/
 │   ├── properties/
 │   │   ├── page.tsx               — drafts + pending + approved sections
 │   │   ├── new/page.tsx           — B4.4/B4.5 create form host
-│   │   └── [id]/                  — detail + list-as-opportunity
+│   │   └── [id]/
+│   │       ├── page.tsx           — review + approve/reject + Edit button
+│   │       ├── edit/page.tsx      — B4.6 edit form host
+│   │       └── list/page.tsx      — list as opportunity
 │   └── audit-log/
 └── api/jobs/
 
@@ -420,7 +451,7 @@ components/
 │   └── payment-instructions-card.tsx
 ├── admin/
 │   ├── admin-shell.tsx            — nav: Overview, Property Review, Add Property, Inquiries, Deposits, Withdrawals, Audit Log
-│   ├── create-property-client.tsx — B4.5 rewrite
+│   ├── create-property-client.tsx — create + edit unified (mode prop)
 │   ├── create-opportunity-client.tsx — tier panel, no min-investment input
 │   ├── properties-queue-client.tsx
 │   ├── deposits-queue-client.tsx
@@ -475,24 +506,34 @@ proxy.ts                           — PROTECTED_PREFIXES = ["/dashboard", "/adm
 
 ## 8. What's next
 
-### Immediate — B4.6 Property edit page
+### Immediate — Choose B5 or B6
 
-Create `/admin/properties/[id]/edit` that reuses `create-property-client.tsx`'s form pre-filled. Add:
+B4.6 closed the "no edit path" gap. Two chunks are next, roughly equal in priority:
 
-- `updatePropertyAction(id, formData)` in `lib/admin/property-actions.ts` — mirrors `createPropertyAction` but calls `propertyService.updateProperty` + updates tier + re-runs image save if new files provided (and doesn't delete existing images unless explicitly toggled).
-- Image management: show existing images with a remove button (calls a `removePropertyImage(imageId)` action) + an "add more" file input.
-- Route from `app/admin/properties/[id]/page.tsx` — an "Edit" button.
+**B6 (recommended first) — `/admin/config` editor.** Removes the biggest remaining operational friction: the bank account and crypto wallet addresses users see on `/dashboard/wallet` are set via SQL only. Adding a config editor that writes to `SystemConfig` for at least these keys:
+- `payments.bankAccount` — bankName, accountNumber, accountName
+- `payments.cryptoWallets` — list of {asset, network, address}
+- `payments.depositExpiry` — hours
+- `withdrawal.fee` — enabled, mode, flatKobo, percentageBps, minKobo, maxKobo
+- `payments.fxRate` — maxAgeSeconds
+- `earlyExit.*` — the early-exit config keys
 
-### B5 — Identity + comms
+Design: one page with a per-key editor. Each key gets a form specific to its shape (object fields for bank account, repeatable rows for crypto wallets, etc.). Read-only JSON view for keys not yet covered. Audit on save.
 
-- `/forgot-password`, `/reset-password`, `/verify-email`. Actions exist; pages don't.
+**B5 — Identity + comms.** Password reset, email verification, KYC upload, consents. Bigger chunk; four flows, an email adapter, and frontend pages. Blocks nothing at the platform level today (users can register, log in, invest, deposit, withdraw), but a user who forgets their password has no self-serve recovery path — admin would have to reset via SQL. That's a real ops gap the moment you have >10 users.
+
+Recommendation: **B6 first** (smaller, higher immediate utility for the admin), then B5.
+
+### B5 — Identity + comms (detail)
+
+- `/forgot-password`, `/reset-password`, `/verify-email` pages. Actions exist; pages don't.
 - `lib/email/send.ts` — Resend / Postmark. Sends from `EmailOutbox` on cron.
 - KYC upload flow (`kycStatus` exists on `User`, no UI).
 - Consent capture (`Consent` model exists, unused).
 
-### B6 — Admin completion
+### B6 — Admin completion (detail)
 
-- `/admin/config` — SystemConfig editor. **Critical because bank account is SQL-only.**
+- `/admin/config` — SystemConfig editor (see above).
 - `/admin/users` — list, status changes.
 - `/admin/kyc`.
 - `/admin/early-exits`.
@@ -532,8 +573,8 @@ Deliberate: leave until code stops reading them entirely.
 
 ## 9. First actions for the new chat/agent
 
-1. `git log --oneline -10` and `git tag` — confirm at `b4.5-green` (`9c39332`).
-2. `npm test && npm run build` — confirm 69/69, 37 routes.
+1. `git log --oneline -10` and `git tag` — confirm at `b4.6-green`.
+2. `npm test && npm run build` — confirm 71/71, 38 routes.
 3. Read §3 before assuming the original spec applies.
 4. Read these fresh before building B4.6:
    - `lib/admin/property-actions.ts`
@@ -541,7 +582,9 @@ Deliberate: leave until code stops reading them entirely.
    - `components/admin/create-property-client.tsx`
    - `app/admin/properties/[id]/page.tsx` (the detail page)
    - `prisma/schema.prisma` (Property, PropertyImage)
-5. Confirm B4.6 (edit page) or jump to B5/B6.
+   - `components/admin/create-property-client.tsx` (unified create/edit)
+   - `app/admin/properties/[id]/edit/page.tsx`
+5. Confirm B6 (`/admin/config`) or B5 (identity + comms) — B6 recommended first.
 
 Follow gate-then-commit-then-tag. Do not commit unless both `npm test` and `npm run build` are green.
 
