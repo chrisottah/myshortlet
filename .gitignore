@@ -40,3 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 .env
+
+# User-uploaded files (disk-backed for now; R2 later)
+/public/uploads/

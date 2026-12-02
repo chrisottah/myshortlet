@@ -7,15 +7,22 @@ export default async function AdminPropertiesPage() {
   const user = await getCurrentUser();
   if (!user || user.role !== "admin") redirect("/login");
 
-  const [submitted, underReview, approved] = await Promise.all([
+  const [drafts, submitted, underReview, approved] = await Promise.all([
+    propertyService.getByStatus("draft"),
     propertyService.getByStatus("submitted"),
     propertyService.getByStatus("under_review"),
     propertyService.getByStatus("approved"),
   ]);
 
-  const properties = [...submitted, ...underReview].sort(
+  const pending = [...submitted, ...underReview].sort(
     (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
   );
 
-  return <AdminPropertiesQueueClient pending={properties} approved={approved} />;
+  return (
+    <AdminPropertiesQueueClient
+      drafts={drafts}
+      pending={pending}
+      approved={approved}
+    />
+  );
 }

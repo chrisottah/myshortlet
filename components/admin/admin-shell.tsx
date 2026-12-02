@@ -10,6 +10,7 @@ import {
   Inbox,
   ArrowDownToLine,
   ArrowUpFromLine,
+  PlusCircle,
   LogOut,
   Menu,
   Home,
@@ -21,6 +22,7 @@ import type { AdminUser } from "@/lib/types";
 const NAV_ITEMS = [
   { href: "/admin", label: "Overview", icon: LayoutGrid },
   { href: "/admin/properties", label: "Property Review", icon: Building2 },
+  { href: "/admin/properties/new", label: "Add Property", icon: PlusCircle },
   { href: "/admin/inquiries", label: "Inquiries", icon: Inbox },
   { href: "/admin/deposits", label: "Deposits", icon: ArrowDownToLine },
   { href: "/admin/withdrawals", label: "Withdrawals", icon: ArrowUpFromLine },
@@ -51,7 +53,11 @@ export function AdminShell({
         <nav className="flex-1 p-4 space-y-1">
           {NAV_ITEMS.map((item) => {
             const active =
-              item.href === "/admin" ? pathname === "/admin" : pathname.startsWith(item.href);
+              item.href === "/admin"
+                ? pathname === "/admin"
+                : item.href === "/admin/properties"
+                  ? pathname === "/admin/properties"
+                  : pathname.startsWith(item.href);
             const Icon = item.icon;
             return (
               <Link
