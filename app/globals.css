@@ -164,3 +164,70 @@ body {
 .text-balance {
   text-wrap: balance;
 }
+
+/* ---------- Hero 3D orbit ---------- */
+.orbit-scene {
+  perspective: 1200px;
+  --card-w: 150px;
+  --card-h: 175px;
+  --r: 140px;
+}
+@media (min-width: 1024px) {
+  .orbit-scene {
+    --card-w: 195px;
+    --card-h: 215px;
+    --r: 255px;
+  }
+}
+.orbit-stage,
+.orbit-ring,
+.orbit-slot {
+  transform-style: preserve-3d;
+}
+.orbit-ring {
+  position: absolute;
+  inset: 0;
+  animation: orbit-spin 32s linear infinite;
+}
+.orbit-slot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--card-w);
+  height: var(--card-h);
+  margin-left: calc(var(--card-w) / -2);
+  margin-top: calc(var(--card-h) / -2);
+  transform: rotateY(var(--a)) translateZ(var(--r));
+}
+/* Cancels the ring + slot rotation so every card always faces the viewer */
+.orbit-card {
+  width: 100%;
+  height: 100%;
+  animation: orbit-counter 32s linear infinite;
+}
+.orbit-scene:hover .orbit-ring,
+.orbit-scene:hover .orbit-card {
+  animation-play-state: paused;
+}
+@keyframes orbit-spin {
+  to {
+    transform: rotateY(360deg);
+  }
+}
+@keyframes orbit-counter {
+  from {
+    transform: rotateY(calc(var(--a) * -1));
+  }
+  to {
+    transform: rotateY(calc(var(--a) * -1 - 360deg));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .orbit-ring,
+  .orbit-card {
+    animation: none;
+  }
+  .orbit-card {
+    transform: rotateY(calc(var(--a) * -1));
+  }
+}
