@@ -3,20 +3,22 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { walletService } from "@/lib/services/wallet-service";
 import { paymentService } from "@/lib/services/payment-service";
 import { withdrawalService } from "@/lib/services/withdrawal-service";
+import { getPaymentInstructions } from "@/lib/payments/payment-instructions";
 import { koboToNaira } from "@/lib/money";
 import { WalletClient } from "@/components/dashboard/wallet-client";
+import { PaymentInstructionsCard } from "@/components/dashboard/payment-instructions-card";
 
 export default async function WalletPage() {
   const user = await getCurrentUser();
-  if (!user) return null; // layout already redirects; guard for TS
+  if (!user) return null;
 
-  const wallet = await walletService.getWalletByUserId(user.id);
-  const deposits = await paymentService.getByUserId(user.id);
-  const withdrawals = await withdrawalService.getByUserId(user.id);
+  const [wallet, deposits, withdrawals, instructions] = await Promise.all([
+    walletService.getWalletByUserId(user.id),
+    paymentService.getByUserId(user.id),
+    withdrawalService.getByUserId(user.id),
+    getPaymentInstructions(),
+  ]);
 
-  // Adapt DB rows → frontend shapes.
-  // WalletView balances are BigInt kobo; WalletClient expects naira numbers.
-  // Deposit/Withdrawal rows have amountKobo (BigInt); the client expects amount.
   const walletForClient = wallet
     ? {
         id: wallet.id,
@@ -58,7 +60,8 @@ export default async function WalletPage() {
         : w.status === "rejected" || w.status === "failed"
         ? ("rejected" as const)
         : ("pending_processing" as const),
-    destinationBank: (w.destinationSnapshot as { bankName?: string } | null)?.bankName,
+    destinationBank: (w.destinationSnapshot as { bankName?: string } | null)
+      ?.bankName,
     destinationWalletAddress: (
       w.destinationSnapshot as { walletAddress?: string } | null
     )?.walletAddress,
@@ -68,11 +71,14 @@ export default async function WalletPage() {
 
   return (
     <Suspense fallback={null}>
-      <WalletClient
-        wallet={walletForClient}
-        deposits={depositsForClient}
-        withdrawals={withdrawalsForClient}
-      />
+      <div className="space-y-6">
+        <PaymentInstructionsCard instructions={instructions} />
+        <WalletClient
+          wallet={walletForClient}
+          deposits={depositsForClient}
+          withdrawals={withdrawalsForClient}
+        />
+      </div>
     </Suspense>
   );
 }

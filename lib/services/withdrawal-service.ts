@@ -1,20 +1,12 @@
 // lib/services/withdrawal-service.ts
-// Prisma-backed. Withdrawal lifecycle:
-//   request  → hold funds (debit available, hold in wallet.held) — atomic,
-//              idempotent on a client nonce (or content+minute fallback)
-//   complete → pay out (debit wallet.held, credit payouts − fee, credit fees)
-//   reject   → release hold (credit wallet.available back)
-//
-// B4.1 changes:
-//   - requestWithdrawal: create + hold in one transaction (was two — orphan bug)
-//   - requestWithdrawal: content-or-nonce idempotency key (was Date.now())
-//   - complete / reject: wrapped in withIdempotency (was race-prone)
-//   - complete: fee deducted from payout, posted to ACCOUNT.FEES
-//   - crypto request/complete: lock rate via lib/payments/rate-lock
-//   - complete / reject: writeAuditInTx, matching deposit confirm/reject
+// B4.1: idempotency, fee ledger split, crypto rate locks.
+// B4.2: completeWithdrawal routes through PaymentProvider; stores providerRef.
 
 import { prisma } from "@/lib/db";
-import { postLedgerTransaction, type LedgerEntryInput } from "@/lib/ledger/post";
+import {
+  postLedgerTransaction,
+  type LedgerEntryInput,
+} from "@/lib/ledger/post";
 import { ACCOUNT } from "@/lib/ledger/accounts";
 import { writeAuditInTx } from "@/lib/audit/log";
 import { withIdempotency } from "@/lib/idempotency";
@@ -27,6 +19,7 @@ import {
   lockRateForWithdrawal,
   type CryptoAsset,
 } from "@/lib/payments/rate-lock";
+import { getPaymentProvider } from "@/lib/payments/provider";
 
 type PaymentMethod = "bank_transfer" | "crypto";
 
@@ -36,13 +29,7 @@ interface WithdrawalInput {
   method: PaymentMethod;
   destinationBank?: string;
   destinationWalletAddress?: string;
-  /** Required for crypto. B4.3 will make the form pass this. */
   destinationAsset?: CryptoAsset;
-  /**
-   * Client-generated nonce for idempotency. B4.3 will add a hidden field.
-   * When absent, falls back to content + minute-bucket (dedupes double-clicks
-   * within one minute but treats a genuine retry two minutes later as new).
-   */
   idempotencyKey?: string;
 }
 
@@ -71,12 +58,6 @@ export const withdrawalService = {
     });
   },
 
-  /**
-   * Request a withdrawal. Atomic — the withdrawal row and the hold either both
-   * exist or neither do. Idempotent on input.idempotencyKey (or the derived
-   * fallback). Calling twice with the same key returns the same withdrawal
-   * without a second hold.
-   */
   async requestWithdrawal(input: WithdrawalInput) {
     const amountKobo = nairaToKobo(input.amount);
     if (amountKobo <= 0n) throw new Error("Withdrawal amount must be > 0");
@@ -122,18 +103,10 @@ export const withdrawalService = {
               userId: input.userId,
               amountKobo: -amountKobo,
             },
-            {
-              code: ACCOUNT.WALLET_HELD,
-              userId: input.userId,
-              amountKobo,
-            },
+            { code: ACCOUNT.WALLET_HELD, userId: input.userId, amountKobo },
           ],
         });
 
-        // Crypto withdrawals lock the rate now, if the destination asset is
-        // known. Missing asset = transition state until B4.3 forces the form
-        // to supply it. No-rate / stale-rate = hard error for withdrawals
-        // (we refuse to queue a crypto payout we can't price).
         if (input.method === "crypto" && input.destinationAsset) {
           await lockRateForWithdrawal(tx, withdrawal.id);
         }
@@ -147,11 +120,6 @@ export const withdrawalService = {
     });
   },
 
-  /**
-   * Complete a withdrawal: pay out minus fee. Idempotent on withdrawal id —
-   * calling twice posts the payout once. Fee is read from config at completion
-   * time and written to Withdrawal.feeKobo.
-   */
   async completeWithdrawal(withdrawalId: string, actorId?: string) {
     return withIdempotency(
       { scope: "withdrawal.complete", key: withdrawalId },
@@ -171,6 +139,22 @@ export const withdrawalService = {
         const feeConfig = await getWithdrawalFeeConfig();
         const feeKobo = calculateWithdrawalFee(withdrawal.amountKobo, feeConfig);
         const payoutKobo = withdrawal.amountKobo - feeKobo;
+
+        const provider = getPaymentProvider(withdrawal.method);
+        const providerResult = await provider.payoutWithdrawal({
+          withdrawalId: withdrawal.id,
+          amountKobo: withdrawal.amountKobo,
+          feeKobo,
+          method: withdrawal.method,
+          destination:
+            (withdrawal.destinationSnapshot as Record<string, unknown> | null) ??
+            null,
+        });
+        if (!providerResult.success) {
+          throw new Error(
+            `Provider rejected payout: ${providerResult.error ?? "unknown"}`
+          );
+        }
 
         const entries: LedgerEntryInput[] = [
           {
@@ -198,6 +182,7 @@ export const withdrawalService = {
             status: "completed",
             feeKobo,
             approvingAdminId: actorId ?? null,
+            providerRef: providerResult.providerRef,
           },
         });
 
@@ -212,6 +197,7 @@ export const withdrawalService = {
             status: "completed",
             feeKobo: feeKobo.toString(),
             payoutKobo: payoutKobo.toString(),
+            providerRef: providerResult.providerRef,
           },
         });
 
@@ -224,9 +210,6 @@ export const withdrawalService = {
     );
   },
 
-  /**
-   * Reject a withdrawal: release the hold back to available. Idempotent on id.
-   */
   async rejectWithdrawal(
     withdrawalId: string,
     actorId?: string,

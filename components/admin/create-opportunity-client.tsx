@@ -4,7 +4,6 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, XCircle } from "lucide-react";
-import { formatCurrency } from "@/lib/format";
 import { createOpportunityForProperty } from "@/lib/admin/actions";
 import type { Property } from "@/lib/types";
 
@@ -35,10 +34,8 @@ export function CreateOpportunityClient({ property }: { property: Property }) {
       <div>
         <h1 className="font-display text-2xl text-charcoal">List as Opportunity</h1>
         <p className="text-charcoal/60 text-sm mt-1">
-          Setting investment terms for <span className="font-medium text-charcoal">{property.title}</span>
-        </p>
-        <p className="text-xs text-charcoal/40 mt-1">
-          Owner&apos;s projected acquisition cost was {formatCurrency(property.financials.acquisitionCost)} — use this as a guide for the target amount.
+          Setting investment terms for{" "}
+          <span className="font-medium text-charcoal">{property.title}</span>
         </p>
       </div>
 
@@ -85,35 +82,6 @@ export function CreateOpportunityClient({ property }: { property: Property }) {
               className="mt-1 w-full rounded-card border border-charcoal/20 px-3 py-2 text-sm"
             />
           </div>
-          <div>
-            <label className="text-sm font-medium text-charcoal">Target Amount</label>
-            <input
-              type="number"
-              name="targetAmount"
-              defaultValue={property.financials.acquisitionCost}
-              className="mt-1 w-full rounded-card border border-charcoal/20 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="text-sm font-medium text-charcoal">Term (months)</label>
-            <input
-              type="number"
-              name="termMonths"
-              defaultValue={12}
-              className="mt-1 w-full rounded-card border border-charcoal/20 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="text-sm font-medium text-charcoal">Illustrative Annual Return (%)</label>
-            <input
-              type="number"
-              step="0.1"
-              name="illustrativeReturnRate"
-              defaultValue={18}
-              className="mt-1 w-full rounded-card border border-charcoal/20 px-3 py-2 text-sm"
-            />
-          </div>
-          <div />
           <div>
             <label className="text-sm font-medium text-charcoal">Open Date</label>
             <input

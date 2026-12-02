@@ -223,3 +223,80 @@ export async function closeAndRefundAction(opportunityId: string) {
     redirect(`/admin/properties?error=${encodeURIComponent(err instanceof Error ? err.message : "Close failed")}`);
   }
 }
+
+// ---------------------------------------------------------------------------
+// B4.3: deposit and withdrawal queues. Admin clicks from /admin/deposits or
+// /admin/withdrawals. Services are idempotent; concurrent admin clicks are safe.
+// ---------------------------------------------------------------------------
+
+export async function confirmDepositAction(depositId: string) {
+  const admin = await requireAdmin();
+  const { paymentService } = await import("@/lib/services/payment-service");
+  try {
+    await paymentService.confirmDeposit(depositId, admin.id);
+  } catch (err) {
+    redirect(
+      `/admin/deposits?error=${encodeURIComponent(
+        err instanceof Error ? err.message : "Confirm failed"
+      )}`
+    );
+  }
+  redirect("/admin/deposits?success=Deposit+confirmed");
+}
+
+export async function rejectDepositAction(depositId: string) {
+  const admin = await requireAdmin();
+  const { paymentService } = await import("@/lib/services/payment-service");
+  try {
+    await paymentService.rejectDeposit(depositId, admin.id);
+  } catch (err) {
+    redirect(
+      `/admin/deposits?error=${encodeURIComponent(
+        err instanceof Error ? err.message : "Reject failed"
+      )}`
+    );
+  }
+  redirect("/admin/deposits?success=Deposit+rejected");
+}
+
+export async function completeWithdrawalAction(withdrawalId: string) {
+  const admin = await requireAdmin();
+  const { withdrawalService } = await import(
+    "@/lib/services/withdrawal-service"
+  );
+  try {
+    await withdrawalService.completeWithdrawal(withdrawalId, admin.id);
+  } catch (err) {
+    redirect(
+      `/admin/withdrawals?error=${encodeURIComponent(
+        err instanceof Error ? err.message : "Complete failed"
+      )}`
+    );
+  }
+  redirect("/admin/withdrawals?success=Withdrawal+completed");
+}
+
+export async function rejectWithdrawalAction(
+  withdrawalId: string,
+  formData: FormData
+) {
+  const admin = await requireAdmin();
+  const reason = String(formData.get("reason") ?? "").trim();
+  const { withdrawalService } = await import(
+    "@/lib/services/withdrawal-service"
+  );
+  try {
+    await withdrawalService.rejectWithdrawal(
+      withdrawalId,
+      admin.id,
+      reason || undefined
+    );
+  } catch (err) {
+    redirect(
+      `/admin/withdrawals?error=${encodeURIComponent(
+        err instanceof Error ? err.message : "Reject failed"
+      )}`
+    );
+  }
+  redirect("/admin/withdrawals?success=Withdrawal+rejected");
+}
