@@ -8,7 +8,7 @@
 import { PrismaClient, Role, Tier, KycStatus, Prisma } from "@prisma/client";
 import * as argon2 from "argon2";
 import { encrypt } from "../lib/crypto/encrypt";
-import { investors, propertyOwners, adminUsers } from "../lib/mock-data/users";
+import { investors, adminUsers } from "../lib/mock-data/users";
 import { properties } from "../lib/mock-data/properties";
 import { opportunities } from "../lib/mock-data/opportunities";
 import { investments as mockInvestments } from "../lib/mock-data/investments";
@@ -211,7 +211,7 @@ async function seedProductionAdmin() {
 async function seedDevUsers() {
   // Password: ChangeMe123! (dev only). Never used in production.
   const passwordHash = await argon2.hash("ChangeMe123!");
-  const allUsers = [...investors, ...propertyOwners, ...adminUsers];
+  const allUsers = [...investors, ...adminUsers];
 
   for (const u of allUsers) {
     const created = await prisma.user.upsert({
@@ -269,14 +269,6 @@ async function seedDevUsers() {
       }
     }
 
-    if (u.role === "property_owner") {
-      await prisma.partnerProfile.upsert({
-        where: { userId: created.id },
-        create: { userId: created.id, companyName: u.companyName ?? null },
-        update: {},
-      });
-    }
-
     if (u.role === "admin") {
       await prisma.adminProfile.upsert({
         where: { userId: created.id },
@@ -309,8 +301,8 @@ async function seedDevPropertiesAndOpportunities() {
       where: { id: p.id },
       create: {
         id: p.id,
-        ownerId: p.ownerId,
-        sourceType: "owner_offer",
+        ownerId: null,
+        sourceType: "company_sourced",
         title: p.title,
         description: p.description,
         type: p.type,
@@ -367,7 +359,7 @@ async function seedDevPropertiesAndOpportunities() {
         maxInvestmentKobo: o.maxInvestment ? kobo(o.maxInvestment) : null,
         targetAmountKobo: kobo(o.targetAmount),
         amountRaisedKobo: kobo(o.amountRaised),
-        status: o.status,
+        status: o.status === "funded" || o.status === "almost_funded" ? "open" : o.status,
         badges: o.badges,
         openDate: new Date(o.openDate),
         closeDate: new Date(o.closeDate),

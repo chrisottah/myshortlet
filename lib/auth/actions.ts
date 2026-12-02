@@ -25,8 +25,6 @@ function getRedirectPathForRole(role: Role): string {
   switch (role) {
     case "investor":
       return "/dashboard";
-    case "property_owner":
-      return "/partner/dashboard";
     case "admin":
       return "/admin";
     default:
@@ -241,7 +239,6 @@ export async function requestPasswordReset(formData: FormData) {
 
 const DEMO_EMAILS = new Set([
   "demo.investor@myshortlet.demo",
-  "demo.owner@myshortlet.demo",
   "demo.admin@myshortlet.demo",
 ]);
 

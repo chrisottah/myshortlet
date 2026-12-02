@@ -5,7 +5,6 @@ import { walletService } from "./wallet-service";
 import { ensureTestUser, cleanupTestUser } from "@/lib/test-helpers";
 
 const USER = "test_invest_user_01";
-const OWNER = "test_invest_owner_01";
 const PROPERTY = "test_invest_prop_01";
 const OPPORTUNITY = "test_invest_opp_01";
 const COUNTRY = "country_ng";
@@ -14,22 +13,17 @@ const CITY = "city_lekki";
 
 describe("investmentService.createInvestment", () => {
   beforeEach(async () => {
-    // Clean
     await prisma.investment.deleteMany({ where: { investorId: USER } });
     await prisma.opportunity.deleteMany({ where: { id: OPPORTUNITY } });
     await prisma.property.deleteMany({ where: { id: PROPERTY } });
     await cleanupTestUser(USER);
-    await cleanupTestUser(OWNER);
 
-    // Setup users
     await ensureTestUser(USER);
-    await ensureTestUser(OWNER, "property_owner");
 
-    // Setup property + opportunity
     await prisma.property.create({
       data: {
         id: PROPERTY,
-        ownerId: OWNER,
+        ownerId: null,
         sourceType: "company_sourced",
         title: "Test Property",
         description: "Test",
@@ -63,7 +57,6 @@ describe("investmentService.createInvestment", () => {
       },
     });
 
-    // Fund the investor's wallet
     await walletService.createWallet(USER);
     await walletService.creditAvailable(USER, 500_000_00n, {
       reference: `test.invest.setup:${USER}`,
@@ -75,7 +68,7 @@ describe("investmentService.createInvestment", () => {
     const inv = await investmentService.createInvestment({
       investorId: USER,
       opportunityId: OPPORTUNITY,
-      amount: 100_000, // naira
+      amount: 100_000,
       termMonths: 12,
     });
 
@@ -91,21 +84,25 @@ describe("investmentService.createInvestment", () => {
     expect(opp.amountRaisedKobo).toBe(100_000_00n);
   });
 
-  it("rejects investments that would exceed the target", async () => {
-    // Fill to near target
+  it("allows investments beyond the original target (no funding cap)", async () => {
+    // Fill to near target; the target is informational only, not a cap.
     await prisma.opportunity.update({
       where: { id: OPPORTUNITY },
       data: { amountRaisedKobo: 950_000_00n },
     });
 
-    await expect(
-      investmentService.createInvestment({
-        investorId: USER,
-        opportunityId: OPPORTUNITY,
-        amount: 100_000, // would push to 1.05M > 1M
-        termMonths: 12,
-      })
-    ).rejects.toThrow(/exceed the funding target/);
+    const inv = await investmentService.createInvestment({
+      investorId: USER,
+      opportunityId: OPPORTUNITY,
+      amount: 100_000, // pushes raised amount past the ₦1M target
+      termMonths: 12,
+    });
+
+    expect(inv.status).toBe("active");
+    expect(inv.amount).toBe(100_000);
+
+    const opp = await prisma.opportunity.findUniqueOrThrow({ where: { id: OPPORTUNITY } });
+    expect(opp.amountRaisedKobo).toBe(1_050_000_00n); // 950k + 100k, over target
   });
 
   it("rejects terms not in the schedule", async () => {
@@ -127,8 +124,8 @@ describe("investmentService.createInvestment", () => {
       termMonths: 12,
     });
     const originalEarnings = inv.earnings;
-    // In a real scenario the schedule would change; the investment row is
-    // untouched because totalReturnRate is snapshotted. Assert by reading back.
+    // The investment's totalReturnRate was snapshotted at creation; a future
+    // schedule change cannot alter this row. Assert by re-reading.
     const reread = await investmentService.getInvestmentById(inv.id);
     expect(reread?.earnings).toBe(originalEarnings);
   });

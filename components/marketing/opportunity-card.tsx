@@ -9,7 +9,6 @@ import { getHeadlineReturn, getTermRange } from "@/lib/config/investment-engine"
 const BADGE_LABELS: Record<string, string> = {
   featured: "Featured",
   new: "New",
-  almost_funded: "Almost Funded",
   popular: "Popular",
 };
 
@@ -20,13 +19,10 @@ export function OpportunityCard({
   opportunity: InvestmentOpportunity;
   coverImage?: string;
 }) {
-  const progress = Math.min(
-    100,
-    Math.round((opportunity.amountRaised / opportunity.targetAmount) * 100)
-  );
   const tier = getTierForMinInvestment(opportunity.minInvestment);
   const headline = getHeadlineReturn();
   const { min, max } = getTermRange();
+  const badges = opportunity.badges.filter((b) => BADGE_LABELS[b]);
 
   return (
     <Link
@@ -43,7 +39,7 @@ export function OpportunityCard({
         />
         <div className="absolute inset-0 bg-linear-to-t from-black/40 via-transparent to-transparent" />
         <div className="absolute left-3 top-3 z-10 flex gap-2">
-          {opportunity.badges.map((badge) => (
+          {badges.map((badge) => (
             <Badge key={badge} className="bg-emerald text-ivory">
               {BADGE_LABELS[badge]}
             </Badge>
@@ -60,17 +56,13 @@ export function OpportunityCard({
         </h3>
         <p className="line-clamp-2 text-sm text-charcoal/60">{opportunity.summary}</p>
 
-        <div className="space-y-1.5">
-          <div className="h-2 w-full overflow-hidden rounded-full bg-ivory-muted">
-            <div
-              className="h-full rounded-full bg-emerald"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
-          <div className="flex justify-between text-xs text-charcoal/50">
-            <span>{progress}% funded</span>
-            <span>{min}–{max} months</span>
-          </div>
+        <div className="flex flex-wrap gap-2">
+          <span className="rounded-full bg-ivory-muted px-2.5 py-1 text-xs text-charcoal/70">
+            {min}–{max} months
+          </span>
+          <span className="rounded-full bg-ivory-muted px-2.5 py-1 text-xs text-charcoal/70">
+            From ₦{opportunity.minInvestment.toLocaleString()}
+          </span>
         </div>
 
         <div className="flex items-center justify-between border-t border-charcoal/10 pt-3">

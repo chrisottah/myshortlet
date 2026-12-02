@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const SESSION_COOKIE = "myshortlet_session";
 
-const PROTECTED_PREFIXES = ["/dashboard", "/partner/dashboard", "/admin"];
+const PROTECTED_PREFIXES = ["/dashboard", "/admin"];
 
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;

@@ -106,30 +106,14 @@ async function advanceOpportunityStatus(
   opportunityId: string
 ): Promise<void> {
   const opp = await tx.opportunity.findUniqueOrThrow({ where: { id: opportunityId } });
+  if (opp.status === "closed") return; // closed stays closed (manual close-and-refund)
+
   const now = new Date();
-
-  let status: DbOppStatus = opp.status as DbOppStatus;
-
-  if (now < opp.openDate) {
-    status = "upcoming";
-  } else if (now > opp.closeDate) {
-    status = "closed";
-  } else if (opp.amountRaisedKobo >= opp.targetAmountKobo) {
-    status = "funded";
-  } else if (
-    opp.amountRaisedKobo * 100n >=
-    opp.targetAmountKobo * BigInt(Math.round(INVESTMENT_CONFIG.almostFundedThresholdPct ?? 95))
-  ) {
-    status = "almost_funded";
-  } else {
-    status = "open";
-  }
+  const status: DbOppStatus =
+    now < opp.openDate ? "upcoming" : now > opp.closeDate ? "closed" : "open";
 
   if (status !== opp.status) {
-    await tx.opportunity.update({
-      where: { id: opportunityId },
-      data: { status },
-    });
+    await tx.opportunity.update({ where: { id: opportunityId }, data: { status } });
   }
 }
 
@@ -180,7 +164,7 @@ export const investmentService = {
     summary: string;
     minInvestment: number;
     maxInvestment?: number;
-    targetAmount: number;
+    targetAmount?: number; // deprecated: no funding cap; stored as 0
     openDate: string;
     closeDate: string;
     tier?: Tier;
@@ -214,7 +198,7 @@ export const investmentService = {
         tier,
         minInvestmentKobo,
         maxInvestmentKobo: input.maxInvestment ? nairaToKobo(input.maxInvestment) : null,
-        targetAmountKobo: nairaToKobo(input.targetAmount),
+        targetAmountKobo: nairaToKobo(input.targetAmount ?? 0),
         amountRaisedKobo: 0n,
         status,
         badges: input.badges ?? [],
@@ -318,7 +302,7 @@ export const investmentService = {
         });
 
         // Validate status.
-        if (opp.status !== "open" && opp.status !== "almost_funded") {
+        if (opp.status !== "open") {
           throw new Error(`Opportunity is not open for investment (status: ${opp.status})`);
         }
         // Validate dates.
@@ -336,10 +320,6 @@ export const investmentService = {
           throw new Error(
             `Amount above maximum (max ₦${koboToNaira(opp.maxInvestmentKobo).toLocaleString()})`
           );
-        }
-        // Validate capacity.
-        if (opp.amountRaisedKobo + amountKobo > opp.targetAmountKobo) {
-          throw new Error("This investment would exceed the funding target");
         }
         // Validate balance.
         if (wallet.availableBalance < amountKobo) {
@@ -510,15 +490,12 @@ export const investmentService = {
         const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId: src.investorId } });
 
         if (src.reinvestedFromId) throw new Error("Already reinvested.");
-        if (target.status !== "open" && target.status !== "almost_funded") {
+        if (target.status !== "open") {
           throw new Error("Target opportunity is not open.");
         }
         if (wallet.availableBalance < src.maturityValueKobo) {
           // Should be impossible: the maturity job already credited available.
           throw new Error("Insufficient balance for reinvest.");
-        }
-        if (target.amountRaisedKobo + src.maturityValueKobo > target.targetAmountKobo) {
-          throw new Error("Reinvest would exceed the target.");
         }
 
         const earningsKobo = BigInt(Math.round(Number(src.maturityValueKobo) * totalRate));

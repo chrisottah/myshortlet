@@ -28,17 +28,15 @@ export async function submitPropertyInquiry(
     return { ok: false, error: "Please choose sell or lease." };
   }
 
-  const adminEmail = process.env.ADMIN_EMAIL;
-  if (!adminEmail) {
-    return { ok: false, error: "We couldn't submit this right now. Please try again later." };
-  }
-
   try {
-    await prisma.emailOutbox.create({
+    await prisma.propertyInquiry.create({
       data: {
-        toEmail: adminEmail,
-        template: "property_inquiry",
-        payload: { name, phone, email, location, offerType, message },
+        name,
+        phone,
+        email: email || null,
+        location,
+        offerType,
+        message: message || null,
       },
     });
   } catch {

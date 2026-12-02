@@ -20,7 +20,6 @@ import { MapPin, Bed, Bath, Users } from "lucide-react";
 const BADGE_LABELS: Record<string, string> = {
   featured: "Featured",
   new: "New",
-  almost_funded: "Almost Funded",
   popular: "Popular",
 };
 
@@ -48,10 +47,6 @@ export default async function OpportunityDetailPage({
   const tier = getTierForMinInvestment(opportunity.minInvestment);
   const headline = getHeadlineReturn();
   const { min, max } = getTermRange();
-  const progress = Math.min(
-    100,
-    Math.round((opportunity.amountRaised / opportunity.targetAmount) * 100)
-  );
 
   return (
     <>
@@ -140,32 +135,12 @@ export default async function OpportunityDetailPage({
             )}
 
             <div className="mt-8 rounded-card border border-charcoal/10 bg-white p-6">
-              <div className="flex items-center justify-between">
-                <span className="font-display text-lg font-semibold text-charcoal">
-                  ₦{opportunity.amountRaised.toLocaleString()} raised
-                </span>
-                <span className="text-sm text-charcoal/50">
-                  of ₦{opportunity.targetAmount.toLocaleString()} target
-                </span>
-              </div>
-              <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-ivory-muted">
-                <div
-                  className="h-full rounded-full bg-emerald"
-                  style={{ width: `${progress}%` }}
-                />
-              </div>
-              <div className="mt-3 grid grid-cols-3 gap-4 text-center">
-                <div>
-                  <p className="font-display text-lg font-bold text-charcoal">
-                    {progress}%
-                  </p>
-                  <p className="text-xs text-charcoal/50">Funded</p>
-                </div>
+              <div className="grid grid-cols-2 gap-4 text-center">
                 <div>
                   <p className="font-display text-lg font-bold text-charcoal">
                     {min}–{max} mo
                   </p>
-                  <p className="text-xs text-charcoal/50">Terms</p>
+                  <p className="text-xs text-charcoal/50">Terms available</p>
                 </div>
                 <div>
                   <p className="font-display text-lg font-bold text-emerald">

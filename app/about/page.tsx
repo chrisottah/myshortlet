@@ -103,7 +103,7 @@ export default function AboutPage() {
               List your property with MyShortlet and get access to investor
               capital.
             </p>
-            <Link href="/partner/apply">
+            <Link href="/submit-property">
               <Button size="lg" className="mt-8 bg-emerald text-ivory hover:bg-emerald/90">
                 Submit Your Property
               </Button>

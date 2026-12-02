@@ -10,7 +10,6 @@ const ALLOW_DEMO_LOGIN = process.env.ALLOW_DEMO_LOGIN === "true";
 
 const DEMO_ACCOUNTS = [
   { email: "demo.investor@myshortlet.demo", label: "Continue as Demo Investor" },
-  { email: "demo.owner@myshortlet.demo", label: "Continue as Demo Property Owner" },
   { email: "demo.admin@myshortlet.demo", label: "Continue as Demo Admin" },
 ];
 

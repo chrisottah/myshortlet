@@ -140,7 +140,11 @@ export async function createOpportunityForProperty(propertyId: string, formData:
   const minInvestment = Number(formData.get("minInvestment"));
   const maxInvestmentRaw = formData.get("maxInvestment");
   const maxInvestment = maxInvestmentRaw ? Number(maxInvestmentRaw) : undefined;
-  const targetAmount = Number(formData.get("targetAmount"));
+  const targetAmountRaw = formData.get("targetAmount");
+  const targetAmount =
+    targetAmountRaw && String(targetAmountRaw).trim() !== ""
+      ? Number(targetAmountRaw)
+      : undefined;
   const openDate = String(formData.get("openDate") ?? "");
   const closeDate = String(formData.get("closeDate") ?? "");
 

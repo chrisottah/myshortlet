@@ -20,7 +20,7 @@ const NAV_LINKS = [
   { label: "Home", href: "/" },
   { label: "Investment Opportunities", href: "/opportunities" },
   { label: "How It Works", href: "/how-it-works" },
-  { label: "For Property Owners", href: "/partner" },
+  { label: "Own a Property", href: "/submit-property" },
   { label: "About", href: "/about" },
   { label: "FAQ", href: "/faq" },
 ];

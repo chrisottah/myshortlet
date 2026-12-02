@@ -20,8 +20,6 @@ type SortOption = "newest" | "amount_asc" | "amount_desc";
 const STATUS_OPTIONS: { label: string; value: OpportunityStatus | "all" }[] = [
   { label: "All Statuses", value: "all" },
   { label: "Open", value: "open" },
-  { label: "Almost Funded", value: "almost_funded" },
-  { label: "Funded", value: "funded" },
   { label: "Upcoming", value: "upcoming" },
 ];
 

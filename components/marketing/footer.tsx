@@ -19,7 +19,7 @@ export function Footer() {
             <ul className="mt-3 space-y-2 text-sm text-ivory/60">
               <li><Link href="/opportunities">Investment Opportunities</Link></li>
               <li><Link href="/how-it-works">How It Works</Link></li>
-              <li><Link href="/partner">For Property Owners</Link></li>
+              <li><Link href="/submit-property">For Property Owners</Link></li>
             </ul>
           </div>
 

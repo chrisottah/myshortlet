@@ -754,3 +754,25 @@ model EmailVerificationToken {
 
   @@index([userId])
 }
+
+enum InquiryStatus {
+  received
+  contacted
+  closed
+}
+
+model PropertyInquiry {
+  id          String        @id @default(cuid())
+  name        String
+  phone       String
+  email       String?
+  location    String
+  offerType   OfferType
+  message     String?
+  status      InquiryStatus @default(received)
+  handledById String?
+  handledAt   DateTime?
+  createdAt   DateTime      @default(now())
+
+  @@index([status, createdAt])
+}

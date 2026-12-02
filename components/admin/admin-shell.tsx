@@ -3,13 +3,14 @@
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { useState } from "react";
-import { LayoutGrid, Building2, ScrollText, LogOut, Menu, Home } from "lucide-react";
+import { LayoutGrid, Building2, ScrollText, Inbox, LogOut, Menu, Home } from "lucide-react";
 import { logoutAction } from "@/lib/auth/actions";
 import type { AdminUser } from "@/lib/types";
 
 const NAV_ITEMS = [
   { href: "/admin", label: "Overview", icon: LayoutGrid },
   { href: "/admin/properties", label: "Property Review", icon: Building2 },
+  { href: "/admin/inquiries", label: "Inquiries", icon: Inbox },
   { href: "/admin/audit-log", label: "Audit Log", icon: ScrollText },
 ];
 
