@@ -1,0 +1,375 @@
+From 278beaed1f6757f55d2b2b0d153bfc23a99271f4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 3 Dec 2026 01:27:54 +0100
+Subject: [PATCH] B4.7: fix opportunity-listing bug, collapse approve+list into
+ one click
+
+Root cause of "Could not create opportunity": tierForMinInvestmentKobo()
+uppercased the tier id (e.g. "STARTER") before handing it to
+prisma.opportunity.create(), but the Tier enum only has lowercase values
+(starter/standard/select/premier). The resulting PrismaClientValidationError
+was swallowed by a bare catch {}, surfacing only as a generic toast.
+
+Fixes:
+- tierForMinInvestmentKobo now returns the tier id as-is (lowercase).
+- Both call sites that create an Opportunity now pass tier explicitly
+  (the property's already-set tier) instead of relying on the derive-
+  from-amount fallback at all.
+- Both catch blocks now surface the real error message instead of a
+  hardcoded string.
+
+Simplification (per product feedback - the approve/list flow was too
+many steps):
+- New approveAndListProperty() action does review-approval + opportunity
+  creation in one call, with no second form: title/summary come from the
+  property, and the funding window opens immediately and stays open for
+  10 years (no funding cap on this platform, so there's no reason to make
+  admin pick dates for every listing).
+- Property review page: single "Approve & List" button replaces the old
+  two-step Approve -> fill out a second form.
+- Admin queue: draft and pending rows now have a direct Edit link instead
+  of requiring a trip through the detail page; any leftover "approved"
+  rows get a one-click "List Now" using the same combined action.
+- Property review page now hides the approve/changes/reject action bar
+  once a property is no longer in an actionable status (draft, submitted,
+  under_review, changes_requested), and shows its current status instead.
+  Previously the Approve button stayed visible and clickable even after
+  a property had already been approved/listed.
+
+Old createOpportunityForProperty() + the manual /list form are left in
+place as a fallback path but are no longer linked from the main UI.
+
+Not run here: npm test && npm run build (this sandbox has no Postgres
+and no network access to Prisma's engine binaries). Please run the gate
+locally before merging.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_0151VbssedZJ6KjaYmv7eDX9
+---
+ components/admin/properties-queue-client.tsx | 35 +++++--
+ components/admin/property-review-client.tsx  | 59 ++++++++----
+ lib/admin/actions.ts                         | 97 +++++++++++++++++++-
+ lib/services/investment-service.ts           |  7 +-
+ 4 files changed, 169 insertions(+), 29 deletions(-)
+
+diff --git a/components/admin/properties-queue-client.tsx b/components/admin/properties-queue-client.tsx
+index faee0fb..121a017 100644
+--- a/components/admin/properties-queue-client.tsx
++++ b/components/admin/properties-queue-client.tsx
+@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
+ import Link from "next/link";
+ import { CheckCircle2, XCircle, Clock, Pencil } from "lucide-react";
+ import { formatDate } from "@/lib/format";
+-import { startReview, approveProperty } from "@/lib/admin/actions";
++import { startReview, approveAndListProperty } from "@/lib/admin/actions";
+ import type { Property } from "@/lib/types";
+ 
+ function Banner() {
+@@ -42,15 +42,21 @@ function DraftRow({ property }: { property: Property }) {
+           href={`/admin/properties/${property.id}`}
+           className="rounded-card border border-charcoal/20 bg-white px-3 py-1.5 text-xs font-medium text-charcoal"
+         >
+-          <Pencil size={12} className="inline mr-1" />
+           Review
+         </Link>
+-        <form action={approveProperty.bind(null, property.id)}>
++        <Link
++          href={`/admin/properties/${property.id}/edit`}
++          className="rounded-card border border-charcoal/20 bg-white px-3 py-1.5 text-xs font-medium text-charcoal"
++        >
++          <Pencil size={12} className="inline mr-1" />
++          Edit
++        </Link>
++        <form action={approveAndListProperty.bind(null, property.id)}>
+           <button
+             type="submit"
+             className="rounded-card bg-emerald text-white px-3 py-1.5 text-xs font-medium"
+           >
+-            Publish
++            Approve &amp; List
+           </button>
+         </form>
+       </div>
+@@ -77,6 +83,13 @@ function PropertyRow({ property }: { property: Property }) {
+         >
+           {property.status === "under_review" ? "Under Review" : "Submitted"}
+         </span>
++        <Link
++          href={`/admin/properties/${property.id}/edit`}
++          className="rounded-card border border-charcoal/20 bg-white px-3 py-1.5 text-xs font-medium text-charcoal"
++        >
++          <Pencil size={12} className="inline mr-1" />
++          Edit
++        </Link>
+         {property.status === "submitted" ? (
+           <form action={startReview.bind(null, property.id)}>
+             <button
+@@ -177,12 +190,14 @@ export function AdminPropertiesQueueClient({
+                     {p.location.regionId}
+                   </p>
+                 </div>
+-                <Link
+-                  href={`/admin/properties/${p.id}/list`}
+-                  className="rounded-card bg-emerald text-white px-3 py-1.5 text-xs font-medium"
+-                >
+-                  List as Opportunity
+-                </Link>
++                <form action={approveAndListProperty.bind(null, p.id)}>
++                  <button
++                    type="submit"
++                    className="rounded-card bg-emerald text-white px-3 py-1.5 text-xs font-medium"
++                  >
++                    List Now
++                  </button>
++                </form>
+               </div>
+             ))}
+           </div>
+diff --git a/components/admin/property-review-client.tsx b/components/admin/property-review-client.tsx
+index 1228f1b..e00e7ae 100644
+--- a/components/admin/property-review-client.tsx
++++ b/components/admin/property-review-client.tsx
+@@ -5,7 +5,11 @@ import { useSearchParams } from "next/navigation";
+ import Link from "next/link";
+ import { ArrowLeft, CheckCircle2, XCircle } from "lucide-react";
+ import { formatCurrency, formatDate } from "@/lib/format";
+-import { approveProperty, requestChanges, rejectProperty } from "@/lib/admin/actions";
++import {
++  approveAndListProperty,
++  requestChanges,
++  rejectProperty,
++} from "@/lib/admin/actions";
+ import type { Property } from "@/lib/types";
+ 
+ function Banner() {
+@@ -25,13 +29,33 @@ function Banner() {
+   );
+ }
+ 
+-type ActionMode = null | "approve" | "changes" | "reject";
++type ActionMode = null | "changes" | "reject";
++
++const STATUS_LABEL: Record<Property["status"], string> = {
++  draft: "Draft",
++  submitted: "Submitted",
++  under_review: "Under Review",
++  changes_requested: "Changes Requested",
++  approved: "Approved",
++  rejected: "Rejected",
++  live: "Live",
++};
++
++// Only these statuses can still be approved/changed/rejected. Once a
++// property is live or rejected, the action bar should stop showing —
++// otherwise "Approve" sits there looking clickable after it already worked.
++const ACTIONABLE_STATUSES: Property["status"][] = [
++  "draft",
++  "submitted",
++  "under_review",
++  "changes_requested",
++];
+ 
+ export function AdminPropertyReviewClient({ property }: { property: Property }) {
+   const [mode, setMode] = useState<ActionMode>(null);
++  const isActionable = ACTIONABLE_STATUSES.includes(property.status);
+ 
+   const actionConfig = {
+-    approve: { action: approveProperty, label: "Approve Property", cta: "Confirm Approval", required: false },
+     changes: { action: requestChanges, label: "Request Changes", cta: "Send Request", required: true },
+     reject: { action: rejectProperty, label: "Reject Property", cta: "Confirm Rejection", required: true },
+   } as const;
+@@ -105,14 +129,21 @@ export function AdminPropertyReviewClient({ property }: { property: Property })
+         </div>
+       )}
+ 
+-      {mode === null ? (
++      {!isActionable ? (
++        <div className="rounded-card border border-charcoal/10 bg-charcoal/[0.03] p-4 text-sm text-charcoal/60">
++          This property is <span className="font-medium text-charcoal">{STATUS_LABEL[property.status]}</span>.
++          {property.status === "live" && " It's listed and open for investment."}
++        </div>
++      ) : mode === null ? (
+         <div className="flex flex-wrap gap-3">
+-          <button
+-            onClick={() => setMode("approve")}
+-            className="rounded-card bg-emerald text-white px-4 py-2 text-sm font-medium"
+-          >
+-            Approve
+-          </button>
++          <form action={approveAndListProperty.bind(null, property.id)}>
++            <button
++              type="submit"
++              className="rounded-card bg-emerald text-white px-4 py-2 text-sm font-medium"
++            >
++              Approve &amp; List
++            </button>
++          </form>
+           <button
+             onClick={() => setMode("changes")}
+             className="rounded-card bg-amber-500 text-white px-4 py-2 text-sm font-medium"
+@@ -140,11 +171,7 @@ export function AdminPropertyReviewClient({ property }: { property: Property })
+               name="note"
+               rows={3}
+               required={actionConfig[mode].required}
+-              placeholder={
+-                mode === "approve"
+-                  ? "Any internal notes about this approval..."
+-                  : "Explain what needs to change or why this was rejected..."
+-              }
++              placeholder="Explain what needs to change or why this was rejected..."
+               className="mt-1 w-full rounded-card border border-charcoal/20 px-3 py-2 text-sm"
+             />
+           </div>
+@@ -152,7 +179,7 @@ export function AdminPropertyReviewClient({ property }: { property: Property })
+             <button
+               type="submit"
+               className={`rounded-card px-4 py-2 text-sm font-medium text-white ${
+-                mode === "approve" ? "bg-emerald" : mode === "changes" ? "bg-amber-500" : "bg-red-600"
++                mode === "changes" ? "bg-amber-500" : "bg-red-600"
+               }`}
+             >
+               {actionConfig[mode].cta}
+diff --git a/lib/admin/actions.ts b/lib/admin/actions.ts
+index 0a9931f..3073482 100644
+--- a/lib/admin/actions.ts
++++ b/lib/admin/actions.ts
+@@ -125,6 +125,96 @@ export async function rejectProperty(propertyId: string, formData: FormData) {
+   redirect(`/admin/properties?success=Property%20rejected`);
+ }
+ 
++/**
++ * B4.7 — single-click approve + list.
++ *
++ * Replaces the old two-step "Approve" → "Approved, ready to list" → fill in
++ * a second form flow. The admin reviews the property once, clicks one
++ * button, and it goes straight to live on the public site. Title/summary are
++ * taken from the property; the funding window opens immediately and stays
++ * open indefinitely (closeDate far in the future) since this platform has no
++ * funding cap — admin can still end it early via "Close & Refund" if needed.
++ */
++export async function approveAndListProperty(propertyId: string) {
++  const admin = await requireAdmin();
++
++  const property = await propertyService.getById(propertyId);
++  if (!property) {
++    redirect("/admin/properties?error=Property%20not%20found");
++  }
++
++  const dbProperty = await prisma.property.findUniqueOrThrow({
++    where: { id: propertyId },
++    select: { tier: true },
++  });
++
++  if (!dbProperty.tier) {
++    redirect(
++      `/admin/properties/${propertyId}/edit?error=${encodeURIComponent(
++        "Set a tier for this property before listing it."
++      )}`
++    );
++  }
++
++  const propertyClass = await prisma.propertyClass.findUnique({
++    where: { tier: dbProperty.tier },
++  });
++  if (!propertyClass) {
++    redirect(
++      `/admin/properties?error=${encodeURIComponent(
++        `No PropertyClass row for tier "${dbProperty.tier}". Run the seed.`
++      )}`
++    );
++  }
++
++  const minInvestment = Number(propertyClass.minInvestmentKobo) / 100;
++  const openDate = new Date();
++  const closeDate = new Date(openDate);
++  closeDate.setFullYear(closeDate.getFullYear() + 10); // effectively "always open"
++
++  try {
++    if (property.status !== "approved" && property.status !== "live") {
++      await propertyService.updateStatus(propertyId, "approved", {
++        note: "Approved and listed in one step.",
++        byAdminId: admin.id,
++      });
++    }
++
++    const opportunity = await investmentService.createOpportunity({
++      propertyId,
++      title: property.title,
++      summary: property.description,
++      minInvestment,
++      tier: dbProperty.tier,
++      openDate: openDate.toISOString(),
++      closeDate: closeDate.toISOString(),
++    });
++
++    await propertyService.updateStatus(propertyId, "live");
++
++    adminService.logAction({
++      actorId: admin.id,
++      actorRole: "admin",
++      action: "property.approved_and_listed",
++      targetType: "property",
++      targetId: propertyId,
++      metadata: {
++        opportunityId: opportunity.id,
++        tier: dbProperty.tier,
++        minInvestment,
++      },
++    });
++  } catch (err) {
++    redirect(
++      `/admin/properties/${propertyId}?error=${encodeURIComponent(
++        err instanceof Error ? err.message : "Could not create opportunity"
++      )}`
++    );
++  }
++
++  redirect(`/admin/properties?success=${encodeURIComponent(`${property.title} is now live`)}`);
++}
++
+ export async function createOpportunityForProperty(
+   propertyId: string,
+   formData: FormData
+@@ -178,6 +268,7 @@ export async function createOpportunityForProperty(
+       summary,
+       minInvestment,
+       maxInvestment,
++      tier: dbProperty.tier,
+       openDate: new Date(openDate).toISOString(),
+       closeDate: new Date(closeDate).toISOString(),
+     });
+@@ -196,9 +287,11 @@ export async function createOpportunityForProperty(
+         minInvestment,
+       },
+     });
+-  } catch {
++  } catch (err) {
+     redirect(
+-      `/admin/properties/${propertyId}/list?error=Could%20not%20create%20opportunity`
++      `/admin/properties/${propertyId}/list?error=${encodeURIComponent(
++        err instanceof Error ? err.message : "Could not create opportunity"
++      )}`
+     );
+   }
+ 
+diff --git a/lib/services/investment-service.ts b/lib/services/investment-service.ts
+index 216d2a2..ffff430 100644
+--- a/lib/services/investment-service.ts
++++ b/lib/services/investment-service.ts
+@@ -97,7 +97,12 @@ function deriveTermDays(investedAt: Date, maturityDate: Date): number {
+ 
+ function tierForMinInvestmentKobo(kobo: bigint): Tier {
+   const tier = getTierForMinInvestment(koboToNaira(kobo));
+-  return tier.id.toUpperCase() as Tier;
++  // TierId values ("starter" | "standard" | "select" | "premier") already match
++  // the Prisma `Tier` enum exactly (lowercase). Do NOT uppercase this — the
++  // enum has no uppercase variants, and passing one makes `opportunity.create`
++  // throw a Prisma validation error (silently swallowed upstream for a while,
++  // surfacing only as "Could not create opportunity").
++  return tier.id as Tier;
+ }
+ 
+ /** Recompute an opportunity's status from its dates + amountRaised. Called after any invest. */
+-- 
+2.43.0
+
